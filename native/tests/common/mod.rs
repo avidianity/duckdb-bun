@@ -196,9 +196,18 @@ impl Db {
     pub fn open() -> Self {
         // SAFETY: null path and null config ask the shim for an in-memory
         // database with the default config.
-        let (database, _) =
-            finish(unsafe { jobs::dbs_job_open(std::ptr::null(), 0, false, null_mut()) })
-                .expect("open");
+        let (database, _) = finish(unsafe {
+            jobs::dbs_job_open(
+                std::ptr::null(),
+                0,
+                false,
+                null_mut(),
+                std::ptr::null(),
+                0,
+                false,
+            )
+        })
+        .expect("open");
         let database = database as ffi::duckdb_database;
         // SAFETY: live database.
         let (connection, _) = finish(unsafe { jobs::dbs_job_connect(database) }).expect("connect");

@@ -10,10 +10,10 @@
 // `expect` differs in one way the suites rely on: vitest's `.rejects` and
 // `.resolves` accept a function and call it to get the promise
 // (`expect(async () => ...).rejects`), while bun:test requires the promise.
-import { afterAll, beforeAll, expect as bunExpect, describe, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect as bunExpect, describe, test } from "bun:test";
 
 export { assert } from "chai";
-export { afterAll, beforeAll, describe, describe as suite, test };
+export { afterAll, afterEach, beforeAll, beforeEach, describe, describe as suite, test };
 
 const SETTLE_MATCHERS = new Set<PropertyKey>(["rejects", "resolves"]);
 
