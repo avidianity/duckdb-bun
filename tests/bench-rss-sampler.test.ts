@@ -30,3 +30,26 @@ test("the RSS sampler keeps each span's peak apart and refuses a span it has no 
     await sampler.stop();
   }
 });
+
+/** A Worker that reports ready, as the sampler does after its first sample, and then runs `body`. */
+function readyThen(body: string): URL {
+  const source = `import { parentPort } from "node:worker_threads"; parentPort.postMessage("ready"); ${body}`;
+  return new URL(`data:text/javascript,${encodeURIComponent(source)}`);
+}
+
+test("stop rejects when the Worker threw after its first sample", async () => {
+  const sampler = await startRssSampler(1, readyThen('setTimeout(() => { throw new Error("sampling broke"); }, 20);'));
+  await Bun.sleep(200);
+  await expect(sampler.stop()).rejects.toThrow("the RSS sampler's Worker failed");
+});
+
+test("stop rejects when the Worker ended before it was asked to", async () => {
+  const sampler = await startRssSampler(1, readyThen("process.exit(3);"));
+  await Bun.sleep(200);
+  await expect(sampler.stop()).rejects.toThrow("ended early with code 3");
+});
+
+test("starting rejects when the Worker fails before its first sample", async () => {
+  const url = new URL(`data:text/javascript,${encodeURIComponent('throw new Error("no start");')}`);
+  await expect(startRssSampler(1, url)).rejects.toThrow("the RSS sampler's Worker failed");
+});

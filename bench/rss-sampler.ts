@@ -19,21 +19,33 @@ export interface RssSampler {
   nextSpan(): void;
   /** The highest RSS the sampler saw in the current span, in bytes. */
   peakBytes(): number;
+  /** Stops the Worker; rejects when the Worker failed or ended before this call, because its peaks are then too low. */
   stop(): Promise<void>;
 }
 
-/** Starts sampling into span 0; resolves once the Worker has taken its first sample. */
-export async function startRssSampler(maxSpans: number): Promise<RssSampler> {
+/**
+ * Starts sampling into span 0; resolves once the Worker has taken its first sample.
+ * Tests pass their own `workerUrl` for a Worker that fails.
+ */
+export async function startRssSampler(maxSpans: number, workerUrl = new URL(import.meta.url)): Promise<RssSampler> {
   const shared: Shared = {
     control: new Int32Array(new SharedArrayBuffer(8)),
     peaks: new Float64Array(new SharedArrayBuffer(8 * maxSpans)),
   };
-  const worker = new Worker(new URL(import.meta.url), { workerData: shared });
-  await new Promise<void>((resolve, reject) => {
-    worker.once("message", () => resolve());
-    worker.once("error", reject);
+  const worker = new Worker(workerUrl, { workerData: shared });
+  let stopping = false;
+  let failure: Error | undefined;
+  worker.on("error", (error) => {
+    failure ??= new Error("the RSS sampler's Worker failed", { cause: error });
   });
-  const exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
+  const exited = new Promise<void>((resolve) => {
+    worker.once("exit", (code) => {
+      if (!stopping) failure ??= new Error(`the RSS sampler's Worker ended early with code ${code}`);
+      resolve();
+    });
+  });
+  await Promise.race([new Promise<void>((resolve) => worker.once("message", () => resolve())), exited]);
+  if (failure) throw failure;
   let span = 0;
   return {
     nextSpan() {
@@ -42,9 +54,11 @@ export async function startRssSampler(maxSpans: number): Promise<RssSampler> {
     },
     peakBytes: () => shared.peaks[span] ?? 0,
     async stop() {
+      stopping = true;
       Atomics.store(shared.control, 1, 1);
       Atomics.notify(shared.control, 1);
       await exited;
+      if (failure) throw failure;
     },
   };
 }
