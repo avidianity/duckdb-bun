@@ -26,6 +26,7 @@ import {
   throwIndexOutOfRange,
   timeFromObject,
   timestampFromObject,
+  typedArrayBytes,
   uhugeintFromBigInt,
   uint32FromNumber,
   uint64FromBigInt,
@@ -266,8 +267,7 @@ export function append_varchar(appender: Appender, varchar: string): void {
 
 export function append_blob(appender: Appender, data: Uint8Array): void {
   const ptr = unwrap(appender, "appender");
-  if (!ArrayBuffer.isView(data) || data instanceof DataView) throw new Error("Invalid argument");
-  const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  const bytes = typedArrayBytes(data);
   // A zero-length view still needs a valid address; DuckDB reads none of it.
   check(ptr, duckdb.duckdb_append_blob(ptr, bytes.byteLength === 0 ? new Uint8Array(1) : bytes, bytes.byteLength));
 }

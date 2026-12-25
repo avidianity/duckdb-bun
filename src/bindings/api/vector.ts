@@ -14,6 +14,7 @@ import {
   expectBoolean,
   expectString,
   throwIndexOutOfRange,
+  typedArrayBytes,
   uint32FromNumber,
 } from "../runtime/convert.ts";
 import { type Handle, handleOf, unwrap } from "../runtime/handle.ts";
@@ -24,12 +25,6 @@ import { derived, liveOwnerOfBuffer, nativeCopy } from "../runtime/scope.ts";
 
 function asHandle<T>(handle: Handle): T {
   return handle as unknown as T;
-}
-
-/** node-addon-api's Uint8Array cast: any typed array, read as bytes. */
-function bytesOf(value: unknown): Uint8Array {
-  if (!ArrayBuffer.isView(value) || value instanceof DataView) throw new Error("Invalid argument");
-  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
 }
 
 /** node-addon-api's ArrayBuffer cast. */
@@ -96,7 +91,7 @@ export function vector_assign_string_element(vector: Vector, index: number, str:
 export function vector_assign_string_element_len(vector: Vector, index: number, data: Uint8Array): void {
   const ptr = unwrap(vector, "vector");
   const row = uint32FromNumber(index);
-  const bytes = bytesOf(data);
+  const bytes = typedArrayBytes(data);
   // A zero-length view still needs a valid address; DuckDB reads none of it.
   duckdb.duckdb_vector_assign_string_element_len(
     ptr,
@@ -170,7 +165,7 @@ export function validity_row_is_valid(validity: Uint8Array | null, row_index: nu
   const row = uint32FromNumber(row_index);
   // A null mask means every row is valid, so there is nothing to bound.
   if (validity === null) return true;
-  const mask = bytesOf(validity);
+  const mask = typedArrayBytes(validity);
   const { byte, bit } = rowBit(mask, row);
   return (mask[byte] & bit) !== 0;
 }
@@ -181,18 +176,18 @@ function setRow(mask: Uint8Array, row: number, valid: boolean): void {
 }
 
 export function validity_set_row_validity(validity: Uint8Array, row_index: number, valid: boolean): void {
-  const mask = bytesOf(validity);
+  const mask = typedArrayBytes(validity);
   const row = uint32FromNumber(row_index);
   setRow(mask, row, expectBoolean(valid));
 }
 
 export function validity_set_row_invalid(validity: Uint8Array, row_index: number): void {
-  const mask = bytesOf(validity);
+  const mask = typedArrayBytes(validity);
   setRow(mask, uint32FromNumber(row_index), false);
 }
 
 export function validity_set_row_valid(validity: Uint8Array, row_index: number): void {
-  const mask = bytesOf(validity);
+  const mask = typedArrayBytes(validity);
   setRow(mask, uint32FromNumber(row_index), true);
 }
 
