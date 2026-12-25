@@ -56,6 +56,7 @@ Every release is a stable version, so a range such as `^1.0.0` takes every compa
 
 Releases 1.0.0 to 1.0.3 are tested on Bun 1.4.4.
 `main` is tested on Bun 1.5.0, and each later release on the version in its `engines.bun`.
+The package also works on Bun 1.4.4 on Linux x64, but CI no longer tests it there.
 A release follows a DuckDB release without waiting for `@duckdb/node-api`.
 The last column names the `@duckdb/node-api` release that parity, fuzz and the bench compared it against, built on the same DuckDB, or `none` when npm had none yet.
 
