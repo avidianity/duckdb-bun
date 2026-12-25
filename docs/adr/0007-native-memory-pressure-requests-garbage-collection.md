@@ -29,3 +29,10 @@ The limit is 256, or the number of live results and data chunks at that moment w
 The 10,000-call loop holds at most about 335 unreachable results, and its bench peak RSS went from 38% above the official package to 3% above, with the same time.
 A program that creates many results and destroys none starts about one collection per 256 of them.
 `tests/runtime/memory-pressure.test.ts` covers the count, the limit and the loop.
+
+## Retested on Bun 1.5.0, 2026-12-25
+
+The decision stands.
+`bun:ffi` in Bun 1.5.0 still has no equivalent of `napi_adjust_external_memory`.
+On Linux x64, a loop of 10,000 prepared calls held at most 308 unreachable results with the requested collections and 1034 without them, in two runs each.
+Its RSS grew by about 46 MiB with them and about 80 MiB without them.

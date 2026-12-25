@@ -57,3 +57,11 @@ Bun lists the shim as a loaded addon, and its crash report counts one `process.d
 Each owned handle costs one more FFI call and a hash map entry when it is created.
 A query whose job thread starts in the moment the context closes may miss the interrupt, because DuckDB clears it when a query begins; the Worker's handles are then freed once that query ends.
 The hook's timing is Bun's behavior, not a documented contract, so a Bun upgrade must re-check the order above (`MAINTENANCE.md`).
+
+## Retested on Bun 1.5.0, 2026-12-25
+
+The decision stands.
+Bun 1.5.0 still emits no "exit", "beforeExit" or "close" in a Worker that its parent stops with `terminate()`.
+The order above still holds at the `bun-v1.5.0` tag: `VirtualMachine::on_exit` forbids script and runs the cleanup hooks, and only then does `VirtualMachine::teardown` destroy the JSC VM.
+One detail of step 1 changed: `WebWorker::shutdown` now only unpublishes the VM handle, and `VirtualMachine::run_worker` calls `exit_and_free`.
+`bun run test:worker-terminate` passes on it.
