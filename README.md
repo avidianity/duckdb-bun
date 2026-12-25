@@ -13,7 +13,7 @@ It loads libduckdb as a plain shared library, so `bun build --compile` produces 
 import { DuckDBInstance } from "@avidian/duckdb-bun"; // was "@duckdb/node-api"
 ```
 
-Version 1.1.0 bundles DuckDB v2.0.1 and is tested on Bun 1.5.0; [Versions](#versions) maps every release.
+Version 1.1.0 bundles DuckDB v2.0.1; [Versions](#versions) maps every release.
 
 ## Install
 
@@ -54,7 +54,8 @@ Every release is a stable version, so a range such as `^1.0.0` takes every compa
 | 1.0.3 | 2.0.0 | 2.0.0-r.1 |
 | 1.1.0 | 2.0.1 | 2.0.1-r.1 |
 
-Releases 1.0.0 to 1.0.3 are tested on Bun 1.4.4, and 1.1.0 on Bun 1.5.0.
+Releases 1.0.0 to 1.0.3 are tested on Bun 1.4.4.
+`main` is tested on Bun 1.5.0, and each later release on the version in its `engines.bun`.
 A release follows a DuckDB release without waiting for `@duckdb/node-api`.
 The last column names the `@duckdb/node-api` release that parity, fuzz and the bench compared it against, built on the same DuckDB, or `none` when npm had none yet.
 
