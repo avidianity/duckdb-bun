@@ -19,7 +19,7 @@ This file is the contract between `native/` and `src/bindings/`; change both sid
 
 ## C++ exceptions
 
-Many libduckdb C functions let a C++ exception escape on bad input, such as `duckdb_to_date` with month 0 or `duckdb_get_blob` on a value that does not cast to BLOB.
+Many libduckdb C functions let a C++ exception escape on bad input, such as `duckdb_get_blob` on a value that does not cast to BLOB or `duckdb_get_bignum` on text that is not a number.
 Through `bun:ffi` such an exception aborts the process, and Rust cannot catch one, so the boundary is C++ (`native/cpp/`, docs/adr/0003).
 
 - `native/cpp/capi.cpp` has one wrapper per C function in `src/bindings/generated/capi.ts`, with the C function's exact parameter and return types.
@@ -31,7 +31,7 @@ Through `bun:ffi` such an exception aborts the process, and Rust cannot catch on
 - `char *dbs_take_exception(void)` returns the exception's `what()`, copied with `duckdb_malloc`, and clears the flag.
   The caller frees it with `duckdb_free`; it is null for an exception that is not a `std::exception`.
   A second exception before the first is taken replaces it.
-- JavaScript throws a plain `Error` whose message DuckDB's `ErrorData` would build from that `what()`, such as `Conversion Error: Date out of range: 2025-0-1` (`src/bindings/runtime/exception.ts`).
+- JavaScript throws a plain `Error` whose message DuckDB's `ErrorData` would build from that `what()`, such as `Invalid Input Error: Failed to cast value: Could not convert string 'abc' to BIGNUM` (`src/bindings/runtime/exception.ts`).
 - The shim's Rust code calls libduckdb directly.
   Its jobs call entry points that catch exceptions themselves (`duckdb_query`, `duckdb_prepare`, `duckdb_fetch_chunk` and the others in "Jobs"), and the rest of it calls getters, setters and destroy functions.
 
