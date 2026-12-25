@@ -60,6 +60,16 @@ export function expectArray(value: unknown): readonly unknown[] {
   return value;
 }
 
+/**
+ * The bytes of a TypedArray, as node-addon-api's Uint8Array cast reads them:
+ * any TypedArray is accepted by its byte length, and anything else fails in
+ * napi_get_typedarray_info with N-API's "Invalid argument".
+ */
+export function typedArrayBytes(data: unknown): Uint8Array {
+  if (!ArrayBuffer.isView(data) || data instanceof DataView) throw new Error("Invalid argument");
+  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+}
+
 // --- N-API number coercions ------------------------------------------------------------
 // The official binding reads some numbers with node-addon-api's lossy accessors
 // rather than GetIntegerFromNumber; these reproduce what each accessor returns.
