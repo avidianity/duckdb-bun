@@ -38,7 +38,7 @@ afterAll(async () => {
   if (scratch !== "") await rm(scratch, { recursive: true, force: true });
 });
 
-function check(...flags: string[]): { exitCode: number; output: string } {
+function check(...flags: string[]): { exitCode: number | null; output: string } {
   const run = Bun.spawnSync([process.execPath, "check", "--no-pretty", ...flags, "-p", consumer], { cwd: consumer });
   return { exitCode: run.exitCode, output: `${run.stdout.toString()}${run.stderr.toString()}` };
 }

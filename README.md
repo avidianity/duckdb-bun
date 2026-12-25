@@ -3,7 +3,7 @@
 [![CI](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml/badge.svg)](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 ![DuckDB v2.0.0](https://img.shields.io/badge/DuckDB-v2.0.0-yellow)
-![Bun 1.4.4](https://img.shields.io/badge/Bun-1.4.4-black)
+![Bun 1.5.0](https://img.shields.io/badge/Bun-1.5.0-black)
 
 A Bun-native, drop-in reimplementation of [`@duckdb/node-api`](https://www.npmjs.com/package/@duckdb/node-api) over the libduckdb C API through [`bun:ffi`](https://bun.com/docs/runtime/ffi), with no N-API addon.
 Its TypeScript API layer is forked from the official `@duckdb/node-api` and runs over its own bindings, so it has the same API and returns the same value objects.
