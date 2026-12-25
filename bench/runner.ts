@@ -9,6 +9,7 @@
 // previous release of this package (bench/baseline.ts).
 import { parseArgs } from "node:util";
 import { assertRealOfficialBinding } from "../tests/official-binding.ts";
+import { startRssSampler } from "./rss-sampler.ts";
 import { SCENARIOS, type ScenarioContext } from "./scenarios.ts";
 
 export const IMPLEMENTATIONS = ["baseline", "ours"] as const;
@@ -23,7 +24,7 @@ export interface ChildResult {
   runsMs: number[];
   /** Per-run values of the scenario's extra metrics. */
   metrics: Record<string, number[]>;
-  /** Highest RSS the in-process sampler saw, in bytes. */
+  /** Highest RSS the sampler saw, in bytes. */
   peakRssBytes: number;
   /** Highest RSS during each measured run, which starts after a full garbage collection, in bytes. */
   runPeakRssBytes: number[];
@@ -33,8 +34,6 @@ export interface ChildResult {
 }
 
 type Api = typeof import("@duckdb/node-api");
-
-const RSS_SAMPLE_MS = 10;
 
 async function loadApi(impl: Implementation, baselineEntry: string | undefined): Promise<Api> {
   if (impl === "baseline") {
@@ -80,7 +79,9 @@ async function main(): Promise<void> {
     peakRssBytes = Math.max(peakRssBytes, rss);
     runPeakRssBytes = Math.max(runPeakRssBytes, rss);
   };
-  const sampler = setInterval(sample, RSS_SAMPLE_MS);
+  const runs = Number(values.runs ?? 1);
+  // Span 0 is everything before the first measured run; each measured run has its own.
+  const sampler = await startRssSampler(runs + 1);
 
   const result: ChildResult = {
     impl,
@@ -109,18 +110,19 @@ async function main(): Promise<void> {
         rows: Number(values.rows ?? 1_000_000),
         lagRows: Number(values["lag-rows"] ?? 600_000_000),
       };
-      const runs = Number(values.runs ?? 1);
       await scenario.setup?.(ctx);
       if (scenario.warmup) await scenario.run(ctx, -1);
       for (let i = 0; i < runs; i++) {
         Bun.gc(true);
+        peakRssBytes = Math.max(peakRssBytes, sampler.peakBytes());
+        sampler.nextSpan();
         runPeakRssBytes = 0;
         sample();
         const t0 = performance.now();
         const metrics = await scenario.run(ctx, i);
         result.runsMs.push(performance.now() - t0);
         sample();
-        result.runPeakRssBytes.push(runPeakRssBytes);
+        result.runPeakRssBytes.push(Math.max(runPeakRssBytes, sampler.peakBytes()));
         for (const spec of scenario.metrics) result.metrics[spec.key]?.push(metrics[spec.key] ?? Number.NaN);
       }
       await scenario.verify?.(ctx);
@@ -131,8 +133,9 @@ async function main(): Promise<void> {
   } catch (error) {
     result.error = errorText(error);
   } finally {
-    clearInterval(sampler);
     sample();
+    peakRssBytes = Math.max(peakRssBytes, sampler.peakBytes());
+    await sampler.stop();
   }
 
   result.peakRssBytes = peakRssBytes;

@@ -72,9 +72,10 @@ Each scenario prints one Markdown table with one row per implementation.
   Compare medians; a wide gap between min and max means the machine was noisy.
 - **Run peak RSS (MiB)**: the highest `process.memoryUsage.rss()` during one measured run, which starts after a full garbage collection, as the median over the runs.
   This is what the gate compares: the whole-child peak depends on when the garbage collector happened to run, and in `read-all` two children of the same package differed by 9% on that alone.
-- **Peak RSS (MiB)**: the highest `process.memoryUsage.rss()` a 10 ms timer in the child saw, also sampled before and after every run.
-  The timer cannot fire while the JavaScript thread is blocked, so a peak reached inside a synchronous call can be missed.
-- **Max RSS (MiB)**: the operating system's high-water mark for the child (`process.resourceUsage().maxRSS`), which catches what the timer misses.
+- **Peak RSS (MiB)**: the highest `process.memoryUsage.rss()` a Worker in the child saw, sampling every 10 ms, also sampled before and after every run.
+  The Worker (`bench/rss-sampler.ts`) also sees a peak reached inside a synchronous call that blocks the JavaScript thread, such as `getRowObjects`.
+  A timer on that thread missed it, and compared what was left after the call instead: once Bun 1.5.0 returned freed memory to the OS, `read-all` on macOS showed 258 and 300 MiB for children whose high-water marks were 882 and 847 MiB.
+- **Max RSS (MiB)**: the operating system's high-water mark for the child (`process.resourceUsage().maxRSS`), which catches what falls between two samples.
   Both numbers cover the whole child: start-up, set-up such as creating the 1M-row table, and every run.
 - **runAndReadAll, getRowObjects (ms)** in `read-all`: the median of each half of a run, the query with materialization, then the conversion to JavaScript objects.
 - **Per call (us)** in `prepared`: the median run time divided by 10,000.
