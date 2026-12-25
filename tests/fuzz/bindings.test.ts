@@ -46,6 +46,16 @@
 // Here create_bit() gets valid bit strings only; tests/runtime/values.test.ts
 // covers the rest.
 //
+// Official crash, not mirrored: create_struct_value() with some values but fewer
+// than the type has children. DuckDB reads one value per child, and the official
+// binding's array holds only the values given, so the read past it corrupts the
+// heap. Ours fills the missing slots and throws "Failed to create struct value".
+// Such a call is left out on both sides; tests/runtime/values.test.ts covers it.
+//
+// Official bug, not mirrored: create_bignum(0n) makes a value with no bytes, which
+// DuckDB refuses as soon as it reads it ("Invalid blob size."). Ours makes a zero.
+// Here create_bignum() gets no 0n; tests/runtime/values.test.ts covers it.
+//
 // Official bug, not mirrored: get_bignum() on a value that is not a BIGNUM
 // returns a wrong number from the official binding (0n for INTEGER 7, 5n for
 // HUGEINT 2^70 + 5), where ours returns the cast value. Successful get_bignum()
@@ -53,6 +63,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import fc from "fast-check";
+import type { LogicalType } from "../../src/bindings/generated/contract.ts";
 import ours from "../../src/bindings/index.ts";
 import { exceptionMessage } from "../../src/bindings/runtime/exception.ts";
 import { assertRealOfficialBinding } from "../official-binding.ts";
@@ -88,6 +99,7 @@ type Param =
   | "uint64"
   | "int128"
   | "uint128"
+  | "nonZeroInt128"
   | "string"
   | "name"
   | "sql"
@@ -172,6 +184,8 @@ const VALID: Record<Param, fc.Arbitrary<Recipe>> = {
   uint64: data(bigint(...U64)),
   int128: data(bigint(...I128)),
   uint128: data(bigint(...U128)),
+  // No 0n: see the official create_bignum() bug at the top of the file.
+  nonZeroInt128: data(bigint(...I128).filter((value) => value !== 0n)),
   string: data(strings),
   name: data(fc.constantFrom("a", "b", "x", "y", "é", "A")),
   sql: data(fc.constantFrom(...SQL)),
@@ -289,7 +303,7 @@ const OPERATIONS: Operation[] = [
   ["create_uint64", ["uint64"], "value"],
   ["create_hugeint", ["int128"], "value"],
   ["create_uhugeint", ["uint128"], "value"],
-  ["create_bignum", ["int128"], "value"],
+  ["create_bignum", ["nonZeroInt128"], "value"],
   ["create_decimal", ["decimal"], "value"],
   ["create_float", ["double"], "value"],
   ["create_double", ["double"], "value"],
@@ -572,6 +586,17 @@ const NATIVE_EXCEPTION = "A native exception was thrown";
 /** DuckDB's message for an error: its type's display name, if any, then "Error: ". */
 const DUCKDB_MESSAGE = /^([A-Za-z][A-Za-z -]*[A-Za-z] )?Error: /;
 
+/**
+ * True for a create_struct_value() call that makes the official binding read past
+ * its array: see the official crash at the top of the file. With no values at all
+ * the official binding passes one null slot, where DuckDB stops.
+ */
+function readsPastStructValues(duckdb: Bindings, world: World, [type, values]: unknown[]): boolean {
+  if (!world.type.includes(type) || !Array.isArray(values) || values.length === 0) return false;
+  const handle = type as LogicalType;
+  return duckdb.get_type_id(handle) === duckdb.Type.STRUCT && values.length < duckdb.struct_type_child_count(handle);
+}
+
 /** Runs `sequence` on `impl`. */
 async function run(impl: Impl, sequence: Call[]): Promise<Outcome[]> {
   const duckdb = IMPLS[impl];
@@ -580,6 +605,10 @@ async function run(impl: Impl, sequence: Call[]): Promise<Outcome[]> {
   for (const [step, [[name, , returns], recipes]] of sequence.entries()) {
     trace(`${impl}, call ${step}: ${name}`, sequence);
     const args = recipes.map((recipe) => resolve(world, recipe));
+    if (name === "create_struct_value" && readsPastStructValues(duckdb, world, args)) {
+      outcomes.push({ ok: "<not called>" });
+      continue;
+    }
     try {
       const result = await (duckdb[name] as (...args: unknown[]) => unknown)(...args);
       if (returns !== undefined && result !== null && result !== undefined) world[returns].push(result);

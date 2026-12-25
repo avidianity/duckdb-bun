@@ -123,8 +123,8 @@ JavaScript reads the outcome with the accessors and then frees the job.
 
 | Export | Inputs | Outputs |
 | --- | --- | --- |
-| `dbs_job_open` | `path: *const u8, path_len: usize, has_path: bool, config: duckdb_config` (null for none) | `out0` database |
-| `dbs_job_get_or_create_from_cache` | `cache, path, path_len, has_path, config` | `out0` database |
+| `dbs_job_open` | `path: *const u8, path_len: usize, has_path: bool, config: duckdb_config` (null for none), `temp_limit: *const u8, temp_limit_len: usize, lock: bool` | `out0` database |
+| `dbs_job_get_or_create_from_cache` | `cache, path, path_len, has_path, config, temp_limit, temp_limit_len, lock` | `out0` database |
 | `dbs_job_connect` | `database` | `out0` connection |
 | `dbs_job_query` | `connection, sql: *const u8, sql_len: usize` | `out0` `duckdb_result *` (allocated with `duckdb_malloc`, owned by JavaScript once read) |
 | `dbs_job_prepare` | `connection, sql, sql_len` | `out0` prepared statement |
@@ -139,6 +139,20 @@ Error rules match the official C++ binding's workers (`bindings/src/promise_work
 The fallback messages are the official ones, such as "Failed to query" and "Failed to prepare".
 A null connection or database fails with the official message, such as "Failed to query: connection disconnected" and "Failed to connect: instance closed".
 When `config` is null, `open` and `get_or_create_from_cache` create a config with `duckdb_api` set to `node-neo-bindings`, as the official workers do, and destroy it after the call.
+
+### Settings applied after open
+
+DuckDB 2.0.0 stores a `max_temp_directory_size` given in a config and reports it, but does not enforce it; only `SET` does.
+So `src/bindings/api/database.ts` passes the limit of the config to `open` and `get_or_create_from_cache` as `temp_limit`, null for none, and the job runs `SET GLOBAL max_temp_directory_size` on a connection of its own before it completes.
+
+- `SET` fails on a locked configuration. For a config with both a limit and `lock_configuration`, JavaScript opens the database unlocked and passes `lock`, and the job locks it after it sets the limit.
+- An instance that an instance cache already held stays as it is when it is locked or when SQL changed its limit since.
+- When a setting does not apply, the job closes the database and fails with DuckDB's message.
+
+DuckDB 2.0.1 enforces the limit itself; `MAINTENANCE.md` says when to remove this.
+
+### Job records and accessors
+
 Jobs record their start and end in the ring with the job's first input handle as `handle` and 0 as `connection_id`, since the shim does not know JavaScript's connection ids.
 
 | Accessor | Signature |
