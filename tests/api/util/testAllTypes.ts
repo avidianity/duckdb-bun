@@ -293,7 +293,7 @@ export function createTestAllTypesData(): ColumnNameTypeAndValues[] {
         listValue([DATE.epoch, DATE.posInf, DATE.negInf, null, dateValue(19124)]),
         null,
       ],
-      [[], ["1970-01-01", "5881580-07-11", "5877642-06-24 (BC)", null, "2022-05-12"], null],
+      [[], ["1970-01-01", "infinity", "-infinity", null, "2022-05-12"], null],
     ),
     col(
       "timestamp_array",

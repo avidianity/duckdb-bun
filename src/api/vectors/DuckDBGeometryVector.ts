@@ -14,6 +14,8 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
   private readonly vector: duckdb.Vector;
   private readonly itemOffset: number;
   private readonly _itemCount: number;
+  // Indexed from the root vector's first row, so a slice shares these with
+  // its parent: a write through either is visible to both.
   private readonly itemCache: (DuckDBGeometryValue | null | undefined)[];
   private readonly itemCacheDirty: boolean[];
   constructor(
@@ -22,6 +24,8 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     vector: duckdb.Vector,
     itemOffset: number,
     itemCount: number,
+    itemCache: (DuckDBGeometryValue | null | undefined)[] = [],
+    itemCacheDirty: boolean[] = [],
   ) {
     super();
     this.dataView = dataView;
@@ -29,8 +33,8 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     this.vector = vector;
     this.itemOffset = itemOffset;
     this._itemCount = itemCount;
-    this.itemCache = [];
-    this.itemCacheDirty = [];
+    this.itemCache = itemCache;
+    this.itemCacheDirty = itemCacheDirty;
   }
   static fromRawVector(vector: duckdb.Vector, itemCount: number): DuckDBGeometryVector {
     const data = vectorData(vector, itemCount * 16);
@@ -45,23 +49,29 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBGeometryValue | null {
-    return this.validity.itemValid(itemIndex)
-      ? new DuckDBGeometryValue(getBuffer(this.dataView, itemIndex * 16))
-      : null;
+    const cachedItem = this.itemCache[this.itemOffset + itemIndex];
+    if (cachedItem !== undefined) {
+      return cachedItem;
+    }
+    if (!this.validity.itemValid(itemIndex)) {
+      return null;
+    }
+    const bytes = getBuffer(this.dataView, itemIndex * 16, this.vector, this.itemOffset + itemIndex);
+    return bytes ? new DuckDBGeometryValue(bytes) : null;
   }
   public override setItem(itemIndex: number, value: DuckDBGeometryValue | null) {
-    this.itemCache[itemIndex] = value;
+    this.itemCache[this.itemOffset + itemIndex] = value;
     this.validity.setItemValid(itemIndex, value != null);
-    this.itemCacheDirty[itemIndex] = true;
+    this.itemCacheDirty[this.itemOffset + itemIndex] = true;
   }
   public override flush() {
     for (let itemIndex = 0; itemIndex < this._itemCount; itemIndex++) {
-      if (this.itemCacheDirty[itemIndex]) {
-        const cachedItem = this.itemCache[itemIndex];
+      if (this.itemCacheDirty[this.itemOffset + itemIndex]) {
+        const cachedItem = this.itemCache[this.itemOffset + itemIndex];
         if (cachedItem !== undefined && cachedItem !== null) {
           duckdb.vector_assign_string_element_len(this.vector, this.itemOffset + itemIndex, cachedItem.bytes);
         }
-        this.itemCacheDirty[itemIndex] = false;
+        this.itemCacheDirty[this.itemOffset + itemIndex] = false;
       }
     }
     this.validity.flush(this.vector);
@@ -69,10 +79,12 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
   public override slice(offset: number, length: number): DuckDBGeometryVector {
     return new DuckDBGeometryVector(
       new DataView(this.dataView.buffer, this.dataView.byteOffset + offset * 16, length * 16),
-      this.validity.slice(offset, length),
+      this.validity.slice(offset),
       this.vector,
-      offset,
+      this.itemOffset + offset,
       length,
+      this.itemCache,
+      this.itemCacheDirty,
     );
   }
 }

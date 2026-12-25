@@ -1,8 +1,8 @@
 // Derived from duckdb-node-neo v2.0.0-r.1 (https://github.com/duckdb/duckdb-node-neo).
 // Copyright 2018-2025 Stichting DuckDB Foundation. MIT License; src/api/LICENSE holds the notice.
 
-import { DuckDBInstance, DuckDBIntegerVector, INTEGER } from "../../src/api";
-import { assert, beforeAll, describe, test } from "../vitest-shim.ts";
+import { DuckDBInstance, DuckDBIntegerVector, INTEGER, StatementType } from "../../src/api";
+import { assert, beforeAll, describe, expect, test } from "../vitest-shim.ts";
 import { assertColumns, assertValues, setDefaultTimezone, withConnection } from "./util/testHelpers";
 
 describe("connection", () => {
@@ -38,11 +38,72 @@ describe("connection", () => {
     // ensure double-disconnect doesn't break anything
     connection.disconnectSync();
   });
+  test("disconnecting while work is in flight lets it finish", async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      // Repeated, because each attempt races the thread pool.
+      for (let i = 0; i < 20; i++) {
+        const connection = await instance.connect();
+        const prepared = await connection.prepare("select $1::int as num");
+        prepared.bindInteger(1, 7);
+        // disconnectSync destroys the tracked statement while it runs.
+        const running = prepared.run();
+        const querying = connection.run("select 42 as num");
+        connection.disconnectSync();
+        const result = await running;
+        // Read from the statement before the destroy, not after.
+        assert.strictEqual(result.statementType, StatementType.SELECT);
+        assert.deepEqual(await result.getRows(), [[7]]);
+        assert.deepEqual(await (await querying).getRows(), [[42]]);
+      }
+    } finally {
+      instance.closeSync();
+    }
+  });
   test("client context", async () => {
     await withConnection(async (connection) => {
       const clientContext = connection.clientContext;
       assert.isDefined(clientContext);
       assert.isDefined(clientContext.connectionId);
     });
+  });
+  test("client context is the same object on every access", async () => {
+    await withConnection(async (connection) => {
+      const clientContext = connection.clientContext;
+      assert.strictEqual(connection.clientContext, clientContext);
+      assert.strictEqual(connection.getClientContext(), clientContext);
+    });
+  });
+  test("client context throws after disconnect, even once cached", async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      connection.getClientContext();
+      connection.disconnectSync();
+      assert.throws(() => connection.getClientContext(), "Connection disconnected");
+    } finally {
+      instance.closeSync();
+    }
+  });
+  test("a statement prepared while the connection disconnects is destroyed", async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      const preparing = connection.prepare("select 1");
+      connection.disconnectSync();
+      await expect(preparing).rejects.toThrow("Connection disconnected");
+    } finally {
+      instance.closeSync();
+    }
+  });
+  test("connections have distinct client contexts", async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection1 = await instance.connect();
+      const connection2 = await instance.connect();
+      assert.notStrictEqual(connection1.clientContext, connection2.clientContext);
+    } finally {
+      instance.closeSync();
+    }
   });
 });

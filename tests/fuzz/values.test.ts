@@ -37,7 +37,6 @@ import {
   type Raw,
   sqlLiteral,
   sqlType,
-  staleAfterWrite,
   typeArb,
 } from "./arbitraries.ts";
 import { check, RUNS, SEED, trace } from "./config.ts";
@@ -358,10 +357,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
         });
         if (!("ok" in write)) return { write };
         const chunk = write.ok as official.DuckDBDataChunk;
-        // Reading the written chunk back is broken upstream for some types; see staleAfterWrite.
-        const direct = fuzzCase.types.some(staleAfterWrite)
-          ? "skipped"
-          : await capture(() => ({ rows: chunk.getRows(), columns: chunk.getColumns() }));
+        const direct = await capture(() => ({ rows: chunk.getRows(), columns: chunk.getColumns() }));
         const appended = await appenderScenario((appender) => appender.appendDataChunk(chunk), fuzzCase)(
           api,
           connection,

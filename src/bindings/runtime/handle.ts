@@ -44,6 +44,9 @@ export type Kind =
 
 /** Kinds whose explicit destroy makes later use throw, as in the official binding. */
 const DESTROYED_MESSAGE: Partial<Record<Kind, string>> = {
+  "prepared statement": "Prepared statement destroyed",
+  "scalar function": "Scalar function has been destroyed",
+  "table function": "Table function has been destroyed",
   result: "Result destroyed",
   "pending result": "Pending result destroyed",
 };
@@ -143,6 +146,10 @@ export class Handle<K extends Kind = Kind> {
     return this.#owner;
   }
 
+  /** True while a native call is using the handle. */
+  get busy(): boolean {
+    return this.#cell.inFlight > 0;
+  }
   get destroyRequested(): boolean {
     return this.#cell.destroyRequested;
   }
@@ -193,12 +200,18 @@ export function borrowed<K extends Kind>(kind: K, ptr: Pointer | null, owner?: o
   return new Handle(kind, ptr, null, owner);
 }
 
+/** What a borrowed handle is called in the error for a use after its callback returned. */
+function expiredSubject(kind: Kind): string {
+  if (kind === "vector") return "Vector";
+  return kind === "data chunk" ? "Data chunk" : "Callback info";
+}
+
 /**
  * The pointer behind `value`, checked like the official binding's type tags.
  *
- * After an explicit destroy, a result or pending result throws the official
- * "... destroyed" error, an invalidated borrowed handle throws the type error,
- * and any other handle reads as null, the pointer the official binding's
+ * After an explicit destroy, a kind in `DESTROYED_MESSAGE` throws the official
+ * "... destroyed" error. A handle whose callback has returned throws too, and any
+ * other handle reads as null, the pointer the official binding's
  * destroy leaves behind (so a query on it fails with "connection disconnected").
  */
 export function unwrap(value: unknown, kind: Kind): Pointer | null {
@@ -206,8 +219,14 @@ export function unwrap(value: unknown, kind: Kind): Pointer | null {
   if (!value.destroyRequested) return value.ptr;
   const destroyed = DESTROYED_MESSAGE[kind];
   if (destroyed) throw new Error(destroyed);
-  if (value.borrowed) throw new Error(`Invalid ${kind} argument`);
+  if (value.borrowed) throw new Error(`${expiredSubject(kind)} used after its callback returned`);
   return null;
+}
+
+/** The handle behind `value` without the destroyed check, for the idempotent `*_sync` destroys. */
+export function handleForDestroy(value: unknown, kind: Kind): Handle {
+  if (!(value instanceof Handle) || value.kind !== kind) throw new Error(`Invalid ${kind} argument`);
+  return value;
 }
 
 /** Like `unwrap`, but returns the Handle itself, for calls that must acquire it. */

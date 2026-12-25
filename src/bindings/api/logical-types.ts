@@ -2,7 +2,7 @@
 // text and index checks follow the official binding
 // (bindings/src/duckdb_node_bindings.cpp at the fork tag).
 import { type Pointer, ptr } from "bun:ffi";
-import { type LogicalType, Type } from "../generated/contract.ts";
+import type { LogicalType, Type } from "../generated/contract.ts";
 import { checkIndexInRange, expectArray, expectString, uint32FromNumber } from "../runtime/convert.ts";
 import type { Handle } from "../runtime/handle.ts";
 import { unwrap } from "../runtime/handle.ts";
@@ -75,11 +75,6 @@ function members(
 
 export function create_logical_type(type: Type): LogicalType {
   const id = uint32FromNumber(type);
-  // duckdb_create_logical_type returns a VARIANT without its child types, and
-  // using it crashes; see https://github.com/duckdb/duckdb/issues/24680.
-  if (id === Type.VARIANT) {
-    throw new Error("Cannot create a VARIANT logical type; see https://github.com/duckdb/duckdb/issues/24680");
-  }
   return ownLogicalType(duckdb.duckdb_create_logical_type(id | 0) as Pointer | null);
 }
 

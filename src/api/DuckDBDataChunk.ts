@@ -4,13 +4,16 @@
 import duckdb from "../bindings/index.ts";
 import type { DuckDBType } from "./DuckDBType";
 import type { DuckDBValueConverter } from "./DuckDBValueConverter";
-import { DuckDBVector } from "./DuckDBVector";
+import type { DuckDBVector } from "./DuckDBVector";
 import type { ToDuckDBValueConverter } from "./ToDuckDBValueConverter";
 import type { DuckDBValue } from "./values";
+import { createDuckDBVector } from "./vectors/vectorRegistry";
 
 export class DuckDBDataChunk {
+  /** Low-level: the node-bindings `DataChunk`. */
   public readonly chunk: duckdb.DataChunk;
   private readonly vectors: DuckDBVector[] = [];
+  /** Low-level: wraps a node-bindings `DataChunk`. */
   constructor(chunk: duckdb.DataChunk) {
     this.chunk = chunk;
   }
@@ -29,8 +32,16 @@ export class DuckDBDataChunk {
     }
     return chunk;
   }
+  /**
+   * Empties the chunk and frees its strings. `getColumnVector` returns new
+   * vectors afterwards; ones got before the reset return stale values, and
+   * empty strings for strings longer than twelve bytes.
+   *
+   * Throws for a scalar function's input chunk.
+   */
   public reset() {
     duckdb.data_chunk_reset(this.chunk);
+    this.vectors.length = 0;
   }
   public get columnCount(): number {
     return duckdb.data_chunk_get_column_count(this.chunk);
@@ -66,7 +77,7 @@ export class DuckDBDataChunk {
     if (this.vectors[columnIndex]) {
       return this.vectors[columnIndex];
     }
-    const vector = DuckDBVector.create(duckdb.data_chunk_get_vector(this.chunk, columnIndex), this.rowCount);
+    const vector = createDuckDBVector(duckdb.data_chunk_get_vector(this.chunk, columnIndex), this.rowCount);
     this.vectors[columnIndex] = vector;
     return vector;
   }

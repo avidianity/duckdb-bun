@@ -24,6 +24,8 @@ import {
   DuckDBEnum16Vector,
   DuckDBEnum32Vector,
   DuckDBFloatVector,
+  type DuckDBGeometryValue,
+  DuckDBGeometryVector,
   DuckDBHugeIntVector,
   DuckDBIntegerVector,
   DuckDBIntervalVector,
@@ -42,7 +44,6 @@ import {
   DuckDBTimeVector,
   DuckDBTinyIntVector,
   type DuckDBType,
-  DuckDBTypeId,
   DuckDBUBigIntVector,
   DuckDBUHugeIntVector,
   DuckDBUIntegerVector,
@@ -52,6 +53,7 @@ import {
   DuckDBUUIDVector,
   type DuckDBValue,
   DuckDBVarCharVector,
+  geometryValue,
   INTEGER,
   LIST,
   listValue,
@@ -70,7 +72,7 @@ import {
   createTestAllTypesColumns,
   createTestAllTypesColumnTypes,
 } from "./util/testAllTypes";
-import { assertValues, setDefaultTimezone, withConnection } from "./util/testHelpers";
+import { assertColumns, assertValues, setDefaultTimezone, withConnection } from "./util/testHelpers";
 
 describe("appender", () => {
   beforeAll(setDefaultTimezone);
@@ -550,23 +552,15 @@ describe("appender", () => {
       }
     });
   });
-  // Creating the table from every type's DDL parses a 70,000-value ENUM, which
-  // DuckDB 2.0 does about 5x slower than 1.5.6; on slow runners this can exceed
-  // the default timeout. See https://github.com/duckdb/duckdb-node-neo/issues/522
-  test("create and append data chunk with all types", { timeout: 30_000 }, async () => {
+  test("create and append data chunk with all types", async () => {
     await withConnection(async (connection) => {
       const types = createTestAllTypesColumnTypes();
       const columns = createTestAllTypesColumns();
-      const columnNameAndTypeObjects = createTestAllTypesColumnNameAndTypeObjects();
 
       const chunk = DuckDBDataChunk.create(types);
       chunk.setColumns(columns);
 
-      await connection.run(
-        `create table target(${columnNameAndTypeObjects
-          .map(({ name, type }) => `"${name.replace(`"`, `""`)}" ${type}`)
-          .join(", ")})`,
-      );
+      await connection.run("create table target as from test_all_types(use_large_enum=true) limit 0");
       const appender = await connection.createAppender("target");
       appender.appendDataChunk(chunk);
       appender.flushSync();
@@ -633,6 +627,8 @@ describe("appender", () => {
         assertValues(resultChunk, 53, DuckDBStructVector, columns[53]); // struct_of_fixed_array
         assertValues(resultChunk, 54, DuckDBArrayVector, columns[54]); // fixed_array_of_int_list
         assertValues(resultChunk, 55, DuckDBListVector, columns[55]); // list_of_fixed_int_array
+        assertValues(resultChunk, 56, DuckDBTimeNSVector, columns[56]); // time_ns
+        assertValues(resultChunk, 57, DuckDBGeometryVector, columns[57]); // geometry
       }
     });
   });
@@ -688,20 +684,12 @@ describe("appender", () => {
       }
     });
   });
-  // Creating the table from every type's DDL parses a 70,000-value ENUM, which
-  // DuckDB 2.0 does about 5x slower than 1.5.6; on slow runners this can exceed
-  // the default timeout. See https://github.com/duckdb/duckdb-node-neo/issues/522
-  test("append all types row-by-row", { timeout: 30_000 }, async () => {
+  test("append all types row-by-row", async () => {
     await withConnection(async (connection) => {
       const types = createTestAllTypesColumnTypes();
       const columns = createTestAllTypesColumns();
-      const columnNameAndTypeObjects = createTestAllTypesColumnNameAndTypeObjects();
 
-      await connection.run(
-        `create table target(${columnNameAndTypeObjects
-          .map(({ name, type }) => `"${name.replace(`"`, `""`)}" ${type}`)
-          .join(", ")})`,
-      );
+      await connection.run("create table target as from test_all_types(use_large_enum=true) limit 0");
 
       const appender = await connection.createAppender("target");
       for (let rowIndex = 0; rowIndex < columns[0].length; rowIndex++) {
@@ -711,12 +699,7 @@ describe("appender", () => {
           if (value === null) {
             appender.appendNull();
           } else {
-            if (type.typeId === DuckDBTypeId.GEOMETRY) {
-              // TODO: Appending GEOMETRY is not yet supported
-              appender.appendNull();
-            } else {
-              appender.appendValue(value, type);
-            }
+            appender.appendValue(value, type);
           }
         }
         appender.endRow();
@@ -786,7 +769,49 @@ describe("appender", () => {
         assertValues(resultChunk, 54, DuckDBArrayVector, columns[54]); // fixed_array_of_int_list
         assertValues(resultChunk, 55, DuckDBListVector, columns[55]); // list_of_fixed_int_array
         assertValues(resultChunk, 56, DuckDBTimeNSVector, columns[56]); // time_ns
+        assertValues(resultChunk, 57, DuckDBGeometryVector, columns[57]); // geometry
       }
+    });
+  });
+  test("append geometry", async () => {
+    await withConnection(async (connection) => {
+      await connection.run("create table target(g GEOMETRY)");
+      const point = await connection.runAndReadAll(`select 'POINT(1 2)'::GEOMETRY`);
+      const value = point.getRows()[0][0] as DuckDBGeometryValue;
+      const appender = await connection.createAppender("target");
+      appender.appendGeometry(value);
+      appender.endRow();
+      appender.appendValue(value);
+      appender.endRow();
+      appender.closeSync();
+      const reader = await connection.runAndReadAll("select ST_AsText(g) from target");
+      assert.deepEqual(reader.getRows(), [["POINT (1 2)"], ["POINT (1 2)"]]);
+    });
+  });
+  test("append geometry rejects invalid WKB", async () => {
+    await withConnection(async (connection) => {
+      await connection.run("create table target(g GEOMETRY)");
+      const appender = await connection.createAppender("target");
+      assert.throws(
+        () => appender.appendGeometry(geometryValue(new Uint8Array([1, 2, 3]))),
+        /Could not convert BLOB to GEOMETRY/,
+      );
+    });
+  });
+  // Casting null to every type's toString() parses a 70,000-value ENUM, which
+  // DuckDB 2.0 does about 5x slower than 1.5.6; on slow runners this can exceed
+  // the default timeout. See https://github.com/duckdb/duckdb-node-neo/issues/522
+  test("every type's toString() round-trips through DuckDB", { timeout: 30_000 }, async () => {
+    await withConnection(async (connection) => {
+      const columnNameAndTypeObjects = createTestAllTypesColumnNameAndTypeObjects();
+
+      const result = await connection.run(
+        `select ${columnNameAndTypeObjects
+          .map(({ name, type }) => `cast(null as ${type}) as "${name.replaceAll(`"`, `""`)}"`)
+          .join(", ")}`,
+      );
+
+      assertColumns(result, columnNameAndTypeObjects);
     });
   });
 });

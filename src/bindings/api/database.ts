@@ -16,10 +16,16 @@ import type {
   QueryProgress,
   Value,
 } from "../generated/contract.ts";
+import {
+  connectedContext,
+  connectionClientContext,
+  databaseOfContext,
+  trackConnection,
+} from "../runtime/connections.ts";
 import { expectBoolean, expectString, integerFromNumber, uint32FromNumber } from "../runtime/convert.ts";
 import { jobOut0, runJob } from "../runtime/dispatch.ts";
 import { type Handle, handleOf, unwrap } from "../runtime/handle.ts";
-import { own } from "../runtime/kinds.ts";
+import { borrow, own } from "../runtime/kinds.ts";
 import { cstr, decode, readCString, slot, slotValue, structBuffer, utf8 } from "../runtime/marshal.ts";
 import { duckdb, shim } from "../runtime/native.ts";
 import { RingOp, record } from "../runtime/ring.ts";
@@ -128,7 +134,15 @@ export function connect(database: Database): Promise<Connection> {
     callContext("connect"),
     [handle],
     () => shim.dbs_job_connect(handle.destroyRequested ? null : handle.ptr) as Pointer | null,
-    (job) => asHandle<Connection>(own("connection", jobOut0(job) as Pointer)),
+    (job) => {
+      const connection = own("connection", jobOut0(job) as Pointer);
+      if (handle.destroyRequested) {
+        connection.requestDestroy();
+        throw new Error("Failed to connect: instance closed");
+      }
+      trackConnection(connection, handle);
+      return asHandle<Connection>(connection);
+    },
   );
 }
 
@@ -151,15 +165,13 @@ export function disconnect_sync(connection: Connection): void {
 }
 
 export function connection_get_client_context(connection: Connection): ClientContext {
-  const out = slot();
-  duckdb.duckdb_connection_get_client_context(unwrap(connection, "connection"), out);
-  const context = slotValue(out);
-  if (context === null) throw new Error("Failed to get client context");
-  return asHandle(own("client context", context));
+  const handle = handleOf(connection, "connection");
+  if (handle.destroyRequested) throw new Error("Failed to get client context: connection disconnected");
+  return asHandle(connectionClientContext(handle));
 }
 
 export function client_context_get_connection_id(client_context: ClientContext): number {
-  return Number(duckdb.duckdb_client_context_get_connection_id(unwrap(client_context, "client context")));
+  return Number(duckdb.duckdb_client_context_get_connection_id(connectedContext(client_context).ptr));
 }
 
 export function get_table_names(connection: Connection, query: string, qualified: boolean): Value {
@@ -170,6 +182,41 @@ export function get_table_names(connection: Connection, query: string, qualified
 }
 
 // --- catalog ------------------------------------------------------------------------
+
+// DuckDB's catalog and catalog entry handles hold references that DETACH, DROP and
+// ALTER free, so neither outlives the call that made it. A Catalog here is the
+// catalog's name and type, looked up again for each entry, and a CatalogEntry is
+// a copy of the entry's name and type.
+
+interface CatalogFacts {
+  readonly name: string;
+  readonly typeName: string;
+  readonly context: Handle;
+}
+
+const catalogs = new WeakMap<Handle, CatalogFacts>();
+const entries = new WeakMap<Handle, { readonly name: string; readonly type: CatalogEntryType }>();
+
+function catalogFacts(value: unknown): CatalogFacts {
+  return catalogs.get(handleOf(value, "catalog")) as CatalogFacts;
+}
+
+function entryFacts(value: unknown): { readonly name: string; readonly type: CatalogEntryType } {
+  return entries.get(handleOf(value, "catalog entry")) as { name: string; type: CatalogEntryType };
+}
+
+/** Refuses a client context of another database: a catalog is looked up by name in the context's own. */
+function checkCatalogContext(catalog: CatalogFacts, context: Handle): void {
+  if (context === catalog.context) return;
+  const catalogDatabase = databaseOfContext(catalog.context);
+  const database = databaseOfContext(context);
+  if (!catalogDatabase || !database) {
+    throw new Error("Catalog's instance is unknown; use the client context the catalog came from");
+  }
+  if (database !== catalogDatabase) {
+    throw new Error("Catalog belongs to a different instance than the client context");
+  }
+}
 
 /** DUCKDB_CATALOG_ENTRY_TYPE_DATABASE, the highest catalog entry type. */
 const CATALOG_ENTRY_TYPE_DATABASE = 9;
@@ -182,14 +229,25 @@ const UNSUPPORTED_DUCKDB_CATALOG_ENTRY_TYPES: Readonly<Record<number, string>> =
   9: "DATABASE",
 };
 
+function lookUpCatalog(context: Handle, name: string): Pointer | null {
+  return duckdb.duckdb_client_context_get_catalog(context.ptr, cstr(name)) as Pointer | null;
+}
+
 export function client_context_get_catalog(context: ClientContext, catalog_name: string): Catalog | null {
-  const ptr = unwrap(context, "client context");
-  const catalog = duckdb.duckdb_client_context_get_catalog(ptr, cstr(expectString(catalog_name))) as Pointer | null;
-  return catalog === null ? null : asHandle(own("catalog", catalog));
+  const contextHandle = connectedContext(context);
+  // DuckDB reads the name as a C string, so a later lookup must not see more of it than this one does.
+  const name = expectString(catalog_name).split("\0", 1)[0] ?? "";
+  const catalog = lookUpCatalog(contextHandle, name);
+  if (catalog === null) return null;
+  const typeName = readCString(duckdb.duckdb_catalog_get_type_name(catalog) as Pointer | null) ?? "";
+  duckdb.duckdb_destroy_catalog(slot(catalog));
+  const handle = borrow("catalog", null);
+  catalogs.set(handle, { name, typeName, context: contextHandle });
+  return asHandle(handle);
 }
 
 export function catalog_get_type_name(catalog: Catalog): string {
-  return readCString(duckdb.duckdb_catalog_get_type_name(unwrap(catalog, "catalog")) as Pointer | null) ?? "";
+  return catalogFacts(catalog).typeName;
 }
 
 export function catalog_get_entry(
@@ -199,8 +257,9 @@ export function catalog_get_entry(
   schema_name: string,
   entry_name: string,
 ): CatalogEntry | null {
-  const catalogPtr = unwrap(catalog, "catalog");
-  const contextPtr = unwrap(context, "client context");
+  const facts = catalogFacts(catalog);
+  const contextHandle = connectedContext(context);
+  checkCatalogContext(facts, contextHandle);
   const type = integerFromNumber(entry_type, "uint32", "entry_type");
   if (type > CATALOG_ENTRY_TYPE_DATABASE) throw new RangeError("Invalid catalog entry type");
   const schema = expectString(schema_name);
@@ -208,25 +267,40 @@ export function catalog_get_entry(
   if (schema.includes("\0") || name.includes("\0")) {
     throw new Error("Catalog entry names must not contain null bytes");
   }
-  // Extension catalogs may support different lookup categories.
-  const unsupported = UNSUPPORTED_DUCKDB_CATALOG_ENTRY_TYPES[type];
-  if (unsupported && catalog_get_type_name(catalog) === "duckdb") {
-    throw new Error(`Catalog entry type ${unsupported} is not supported by duckdb catalog lookups`);
+  const current = lookUpCatalog(contextHandle, facts.name);
+  if (current === null) {
+    throw new Error(`Catalog "${facts.name}" not found; it may have been detached, or no transaction is active`);
   }
-  const entry = duckdb.duckdb_catalog_get_entry(
-    catalogPtr,
-    contextPtr,
-    type,
-    cstr(schema),
-    cstr(name),
-  ) as Pointer | null;
-  return entry === null ? null : asHandle(own("catalog entry", entry));
+  try {
+    // Extension catalogs may support different lookup categories.
+    const unsupported = UNSUPPORTED_DUCKDB_CATALOG_ENTRY_TYPES[type];
+    if (unsupported && readCString(duckdb.duckdb_catalog_get_type_name(current) as Pointer | null) === "duckdb") {
+      throw new Error(`Catalog entry type ${unsupported} is not supported by duckdb catalog lookups`);
+    }
+    const entry = duckdb.duckdb_catalog_get_entry(
+      current,
+      contextHandle.ptr,
+      type,
+      cstr(schema),
+      cstr(name),
+    ) as Pointer | null;
+    if (entry === null) return null;
+    const handle = borrow("catalog entry", null);
+    entries.set(handle, {
+      name: readCString(duckdb.duckdb_catalog_entry_get_name(entry) as Pointer | null) ?? "",
+      type: duckdb.duckdb_catalog_entry_get_type(entry) as CatalogEntryType,
+    });
+    duckdb.duckdb_destroy_catalog_entry(slot(entry));
+    return asHandle(handle);
+  } finally {
+    duckdb.duckdb_destroy_catalog(slot(current));
+  }
 }
 
 export function catalog_entry_get_type(entry: CatalogEntry): CatalogEntryType {
-  return duckdb.duckdb_catalog_entry_get_type(unwrap(entry, "catalog entry")) as CatalogEntryType;
+  return entryFacts(entry).type;
 }
 
 export function catalog_entry_get_name(entry: CatalogEntry): string {
-  return readCString(duckdb.duckdb_catalog_entry_get_name(unwrap(entry, "catalog entry")) as Pointer | null) ?? "";
+  return entryFacts(entry).name;
 }

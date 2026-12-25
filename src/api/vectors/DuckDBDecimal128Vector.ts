@@ -13,6 +13,8 @@ export class DuckDBDecimal128Vector extends DuckDBVector<DuckDBDecimalValue> {
   private readonly dataView: DataView;
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
+  /** This vector's first row in the native vector; nonzero for a slice. */
+  private readonly itemOffset: number;
   private readonly _itemCount: number;
   constructor(
     decimalType: DuckDBDecimalType,
@@ -20,8 +22,10 @@ export class DuckDBDecimal128Vector extends DuckDBVector<DuckDBDecimalValue> {
     validity: DuckDBValidity,
     vector: duckdb.Vector,
     itemCount: number,
+    itemOffset = 0,
   ) {
     super();
+    this.itemOffset = itemOffset;
     this.decimalType = decimalType;
     this.dataView = dataView;
     this.validity = validity;
@@ -61,7 +65,7 @@ export class DuckDBDecimal128Vector extends DuckDBVector<DuckDBDecimalValue> {
   public override flush() {
     duckdb.copy_data_to_vector(
       this.vector,
-      0,
+      this.itemOffset * 16,
       this.dataView.buffer as ArrayBuffer,
       this.dataView.byteOffset,
       this.dataView.byteLength,
@@ -72,9 +76,10 @@ export class DuckDBDecimal128Vector extends DuckDBVector<DuckDBDecimalValue> {
     return new DuckDBDecimal128Vector(
       this.decimalType,
       new DataView(this.dataView.buffer, this.dataView.byteOffset + offset * 16, length * 16),
-      this.validity.slice(offset, length),
+      this.validity.slice(offset),
       this.vector,
       length,
+      this.itemOffset + offset,
     );
   }
 }

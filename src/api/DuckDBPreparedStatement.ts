@@ -18,6 +18,7 @@ import {
   type DuckDBStructType,
   type DuckDBType,
   type DuckDBUnionType,
+  GEOMETRY,
   TIMESTAMP_MS,
   TIMESTAMP_NS,
   TIMESTAMP_S,
@@ -27,7 +28,7 @@ import {
   UUID,
   VARIANT,
 } from "./DuckDBType";
-import type { DuckDBTypeId } from "./DuckDBTypeId";
+import { DuckDBTypeId } from "./DuckDBTypeId";
 import type { StatementType } from "./enums";
 import { typeForValue } from "./typeForValue";
 import {
@@ -36,6 +37,7 @@ import {
   type DuckDBBitValue,
   type DuckDBDateValue,
   type DuckDBDecimalValue,
+  type DuckDBGeometryValue,
   type DuckDBIntervalValue,
   DuckDBListValue,
   type DuckDBMapValue,
@@ -60,6 +62,7 @@ import {
 
 export class DuckDBPreparedStatement {
   private readonly prepared_statement: duckdb.PreparedStatement;
+  /** Low-level: wraps a node-bindings `PreparedStatement`. */
   constructor(prepared_statement: duckdb.PreparedStatement) {
     this.prepared_statement = prepared_statement;
   }
@@ -79,6 +82,9 @@ export class DuckDBPreparedStatement {
     return duckdb.param_type(this.prepared_statement, parameterIndex) as number as DuckDBTypeId;
   }
   public parameterType(parameterIndex: number): DuckDBType {
+    if (this.parameterTypeId(parameterIndex) === DuckDBTypeId.INVALID) {
+      throw new Error("Parameter type is unavailable until a value is bound.");
+    }
     return DuckDBLogicalType.create(duckdb.param_logical_type(this.prepared_statement, parameterIndex)).asType();
   }
   public get columnCount(): number {
@@ -91,9 +97,13 @@ export class DuckDBPreparedStatement {
     return duckdb.prepared_statement_column_type(this.prepared_statement, columnIndex) as number as DuckDBTypeId;
   }
   public columnType(columnIndex: number): DuckDBType {
-    return DuckDBLogicalType.create(
+    const logicalType = DuckDBLogicalType.create(
       duckdb.prepared_statement_column_logical_type(this.prepared_statement, columnIndex),
-    ).asType();
+    );
+    if (logicalType.typeId === DuckDBTypeId.INVALID) {
+      throw new Error("Column type is unavailable until execution. Read the type from the result.");
+    }
+    return logicalType.asType();
   }
   public clearBindings() {
     duckdb.clear_bindings(this.prepared_statement);
@@ -213,6 +223,9 @@ export class DuckDBPreparedStatement {
   public bindBit(parameterIndex: number, value: DuckDBBitValue) {
     this.bindValue(parameterIndex, value, BIT);
   }
+  public bindGeometry(parameterIndex: number, value: DuckDBGeometryValue) {
+    this.bindValue(parameterIndex, value, GEOMETRY);
+  }
   public bindVariant(parameterIndex: number, value: DuckDBVariantValue | null) {
     if (value === null) {
       this.bindNull(parameterIndex);
@@ -243,7 +256,9 @@ export class DuckDBPreparedStatement {
     }
   }
   public async run(): Promise<DuckDBMaterializedResult> {
-    return new DuckDBMaterializedResult(await duckdb.execute_prepared(this.prepared_statement), this.statementType);
+    // Read before executing: a destroy while executing lets the execute finish.
+    const statementType = this.statementType;
+    return new DuckDBMaterializedResult(await duckdb.execute_prepared(this.prepared_statement), statementType);
   }
   public async runAndRead(): Promise<DuckDBResultReader> {
     return new DuckDBResultReader(await this.run());
@@ -259,7 +274,9 @@ export class DuckDBPreparedStatement {
     return reader;
   }
   public async stream(): Promise<DuckDBResult> {
-    return new DuckDBResult(await duckdb.execute_prepared_streaming(this.prepared_statement), this.statementType);
+    // Read before executing: a destroy while executing lets the execute finish.
+    const statementType = this.statementType;
+    return new DuckDBResult(await duckdb.execute_prepared_streaming(this.prepared_statement), statementType);
   }
   public async streamAndRead(): Promise<DuckDBResultReader> {
     return new DuckDBResultReader(await this.stream());

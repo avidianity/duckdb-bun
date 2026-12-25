@@ -30,6 +30,7 @@ import {
   decimalFromObject,
   expectBoolean,
   expectNumber,
+  expectReferenceable,
   expectString,
   hugeintFromBigInt,
   type IntegerType,
@@ -44,13 +45,14 @@ import {
   uint64FromBigInt,
 } from "../runtime/convert.ts";
 import { jobOut0, jobOut1, runJob } from "../runtime/dispatch.ts";
-import { Handle, type Kind, unwrap } from "../runtime/handle.ts";
+import { type Handle, handleForDestroy, type Kind, unwrap } from "../runtime/handle.ts";
 import { own } from "../runtime/kinds.ts";
 import { cstr, encode, type LayoutName, readCString, slot, slotValue, takeCString, utf8 } from "../runtime/marshal.ts";
 import { duckdb, shim } from "../runtime/native.ts";
 import { RingOp, record } from "../runtime/ring.ts";
 import { callContext } from "../runtime/trace.ts";
-import { create_data_chunk } from "./data-chunk.ts";
+import { trackChunk } from "../runtime/vector-bounds.ts";
+import { create_data_chunk, vector_size } from "./data-chunk.ts";
 
 /** The duckdb_type value DuckDB returns for an out-of-range column. */
 const DUCKDB_TYPE_INVALID = 0;
@@ -65,10 +67,18 @@ function claim(value: unknown, kind: Kind): { ptr: Pointer | null; handle: Handl
   return { ptr, handle: value as Handle };
 }
 
-/** The handle behind `value` without the destroyed check, for the idempotent `*_sync` destroys. */
-function handleForDestroy(value: unknown, kind: Kind): Handle {
-  if (!(value instanceof Handle) || value.kind !== kind) throw new Error(`Invalid ${kind} argument`);
-  return value;
+/** The statement to bind to. An execute in flight reads the bound values on its thread, so it is refused. */
+function statementToBind(value: unknown): Pointer | null {
+  const { ptr, handle } = claim(value, "prepared statement");
+  if (handle.busy) throw new Error("Prepared statement is executing");
+  return ptr;
+}
+
+/** The statement to execute. The official binding references the argument before it checks its kind. */
+function statementToExecute(value: unknown): { ptr: Pointer | null; handles: Handle[] } {
+  const { ptr, handle } = claim(expectReferenceable(value), "prepared statement");
+  const connection = connectionOf.get(handle);
+  return { ptr, handles: connection ? [handle, connection] : [handle] };
 }
 
 /** node-addon-api's Number::Uint32Value: the value modulo 2^32, as an index the C API takes. */
@@ -80,8 +90,18 @@ function resultFrom(job: Pointer): Result {
   return asHandle(own("result", jobOut0(job) as Pointer));
 }
 
-function preparedFrom(job: Pointer): PreparedStatement {
-  return asHandle(own("prepared statement", jobOut0(job) as Pointer));
+/**
+ * The connection each statement was prepared on. DuckDB refuses to execute a
+ * statement whose connection closed, so an execute in flight holds it, as a query does.
+ */
+const connectionOf = new WeakMap<Handle, Handle>();
+
+function preparedOn(connection: Handle): (job: Pointer) => PreparedStatement {
+  return (job) => {
+    const statement = own("prepared statement", jobOut0(job) as Pointer);
+    connectionOf.set(statement, connection);
+    return asHandle(statement);
+  };
 }
 
 // --- query ----------------------------------------------------------------------------
@@ -109,7 +129,7 @@ export function prepare(connection: Connection, sql: string): Promise<PreparedSt
     callContext("prepare", sql),
     [handle],
     () => shim.dbs_job_prepare(ptr, bytes, length) as Pointer | null,
-    preparedFrom,
+    preparedOn(handle),
   );
 }
 
@@ -148,7 +168,7 @@ export function param_logical_type(prepared_statement: PreparedStatement, index:
 }
 
 export function clear_bindings(prepared_statement: PreparedStatement): void {
-  if (duckdb.duckdb_clear_bindings(unwrap(prepared_statement, "prepared statement"))) {
+  if (duckdb.duckdb_clear_bindings(statementToBind(prepared_statement))) {
     throw new Error("Failed to clear bindings");
   }
 }
@@ -214,7 +234,7 @@ function bindStruct(
   value: () => unknown,
   bind: (ptr: Pointer | null, index: number, value: Uint8Array) => number,
 ): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, typeName, bind(ptr, i, encode(layout, value())));
 }
@@ -226,13 +246,13 @@ function bindInteger(
   value: unknown,
   bind: (ptr: Pointer | null, index: number, value: number) => number,
 ): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, type, bind(ptr, i, integerFromNumber(value, type)));
 }
 
 export function bind_value(prepared_statement: PreparedStatement, index: number, value: Value): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, "value", duckdb.duckdb_bind_value(ptr, i, unwrap(value, "value")));
 }
@@ -248,7 +268,7 @@ export function bind_parameter_index(prepared_statement: PreparedStatement, name
 }
 
 export function bind_boolean(prepared_statement: PreparedStatement, index: number, bool: boolean): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, "boolean", duckdb.duckdb_bind_boolean(ptr, i, expectBoolean(bool)));
 }
@@ -266,7 +286,7 @@ export function bind_int32(prepared_statement: PreparedStatement, index: number,
 }
 
 export function bind_int64(prepared_statement: PreparedStatement, index: number, int64: bigint): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   const value = int64FromBigInt(int64, "bigint");
   bindOrThrow(ptr, "int64", duckdb.duckdb_bind_int64(ptr, i, value));
@@ -318,20 +338,20 @@ export function bind_uint32(prepared_statement: PreparedStatement, index: number
 }
 
 export function bind_uint64(prepared_statement: PreparedStatement, index: number, uint64: bigint): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   const value = uint64FromBigInt(uint64, "bigint");
   bindOrThrow(ptr, "uint64", duckdb.duckdb_bind_uint64(ptr, i, value));
 }
 
 export function bind_float(prepared_statement: PreparedStatement, index: number, float: number): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, "float", duckdb.duckdb_bind_float(ptr, i, expectNumber(float)));
 }
 
 export function bind_double(prepared_statement: PreparedStatement, index: number, double: number): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, "double", duckdb.duckdb_bind_double(ptr, i, expectNumber(double)));
 }
@@ -392,14 +412,14 @@ export function bind_interval(prepared_statement: PreparedStatement, index: numb
 }
 
 export function bind_varchar(prepared_statement: PreparedStatement, index: number, varchar: string): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   const { bytes, length } = utf8(expectString(varchar));
   bindOrThrow(ptr, "varchar", duckdb.duckdb_bind_varchar_length(ptr, i, bytes, length));
 }
 
 export function bind_blob(prepared_statement: PreparedStatement, index: number, data: Uint8Array): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   const bytes = typedArrayBytes(data);
   // A zero-length view still needs a valid address; DuckDB reads none of it.
@@ -408,7 +428,7 @@ export function bind_blob(prepared_statement: PreparedStatement, index: number, 
 }
 
 export function bind_null(prepared_statement: PreparedStatement, index: number): void {
-  const ptr = unwrap(prepared_statement, "prepared statement");
+  const ptr = statementToBind(prepared_statement);
   const i = u32(index);
   bindOrThrow(ptr, "null", duckdb.duckdb_bind_null(ptr, i));
 }
@@ -416,20 +436,20 @@ export function bind_null(prepared_statement: PreparedStatement, index: number):
 // --- execute ----------------------------------------------------------------------------
 
 export function execute_prepared(prepared_statement: PreparedStatement): Promise<Result> {
-  const { ptr, handle } = claim(prepared_statement, "prepared statement");
+  const { ptr, handles } = statementToExecute(prepared_statement);
   return runJob(
     callContext("execute_prepared"),
-    [handle],
+    handles,
     () => shim.dbs_job_execute_prepared(ptr) as Pointer | null,
     resultFrom,
   );
 }
 
 export function execute_prepared_streaming(prepared_statement: PreparedStatement): Promise<Result> {
-  const { ptr, handle } = claim(prepared_statement, "prepared statement");
+  const { ptr, handles } = statementToExecute(prepared_statement);
   return runJob(
     callContext("execute_prepared_streaming"),
-    [handle],
+    handles,
     () => shim.dbs_job_execute_prepared_streaming(ptr) as Pointer | null,
     resultFrom,
   );
@@ -521,7 +541,7 @@ export function prepare_extracted_statement(
     callContext("prepare_extracted_statement"),
     [handle, extracted.handle],
     () => shim.dbs_job_prepare_extracted_statement(ptr, extracted.ptr, i) as Pointer | null,
-    preparedFrom,
+    preparedOn(handle),
   );
 }
 
@@ -594,7 +614,11 @@ export function fetch_chunk(result: Result): Promise<DataChunk | null> {
       const chunk = jobOut0(job);
       // Past the end, duckdb_fetch_chunk returns null and the official binding
       // resolves to a chunk with no columns and no rows, never to null.
-      return chunk === null ? create_data_chunk([]) : asHandle<DataChunk>(own("data chunk", chunk));
+      if (chunk === null) return create_data_chunk([]);
+      // DuckDB allocates a streamed chunk its own rows only, even after a reset.
+      const rows = Number(duckdb.duckdb_data_chunk_get_size(chunk));
+      const resetRows = shim.dbs_result_is_streaming(ptr) ? rows : vector_size();
+      return asHandle<DataChunk>(trackChunk(own("data chunk", chunk), { rows, resetRows, input: false }));
     },
   );
 }
@@ -606,7 +630,8 @@ export function row_count(result: Result): number {
 export function result_get_chunk(result: Result, chunkIndex: number): DataChunk {
   const chunk = shim.dbs_result_get_chunk(unwrap(result, "result"), u32(chunkIndex)) as Pointer | null;
   if (chunk === null) throw new Error("Failed to get data chunk. Only supported for materialized results.");
-  return asHandle(own("data chunk", chunk));
+  const rows = Number(duckdb.duckdb_data_chunk_get_size(chunk));
+  return asHandle(trackChunk(own("data chunk", chunk), { rows, resetRows: vector_size(), input: false }));
 }
 
 export function result_is_streaming(result: Result): boolean {

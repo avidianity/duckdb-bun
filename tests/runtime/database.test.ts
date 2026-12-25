@@ -36,13 +36,11 @@ test("errors carry DuckDB's text and the official fallback messages", async () =
   expect(() => db.get_config_flag(1e6)).toThrow(new Error("Config option not found"));
 });
 
-test("close_sync while connect is in flight waits for it", async () => {
+test("close_sync while connect is in flight waits for it, then refuses the connection", async () => {
   const database = await db.open();
   const pending = db.connect(database);
   db.close_sync(database);
-  const connection = await pending;
-  expect(connection).toBeDefined();
-  db.disconnect_sync(connection);
+  await expect(pending).rejects.toStrictEqual(new Error("Failed to connect: instance closed"));
 });
 
 test("config, table name, and catalog arguments take the official JavaScript types", async () => {

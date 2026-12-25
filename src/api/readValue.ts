@@ -2,11 +2,11 @@
 // Copyright 2018-2025 Stichting DuckDB Foundation. MIT License; src/api/LICENSE holds the notice.
 
 import duckdb, { type Value } from "../bindings/index.ts";
-import { DuckDBVector } from "./DuckDBVector";
 import type { DuckDBValue } from "./values";
+import { createDuckDBVector } from "./vectors/vectorRegistry";
 
 /**
- * Converts a `duckdb.Value` into a `DuckDBValue`.
+ * Low-level: converts a node-bindings `Value` into a `DuckDBValue`.
  *
  * Results normally arrive as vectors rather than values, so this is for the
  * places that hand back a value instead: table function parameters, and
@@ -30,5 +30,5 @@ export function readValue(value: Value): DuckDBValue {
   // nothing handed back keeps a reference to the vector's memory.
   const vector = duckdb.create_vector(duckdb.get_value_type(value), 1);
   duckdb.vector_reference_value(vector, value);
-  return DuckDBVector.create(vector, 1).getItem(0);
+  return createDuckDBVector(vector, 1).getItem(0);
 }

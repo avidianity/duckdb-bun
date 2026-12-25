@@ -7,12 +7,18 @@ import { DuckDBScalarFunctionBindInfo } from "./DuckDBScalarFunctionBindInfo";
 import { DuckDBScalarFunctionInfo } from "./DuckDBScalarFunctionInfo";
 import { DuckDBScalarFunctionInitInfo } from "./DuckDBScalarFunctionInitInfo";
 import type { DuckDBType } from "./DuckDBType";
-import { DuckDBVector } from "./DuckDBVector";
+import type { DuckDBVector } from "./DuckDBVector";
+import { createDuckDBVector } from "./vectors/vectorRegistry";
 
 export type DuckDBScalarBindFunction = (bindInfo: DuckDBScalarFunctionBindInfo) => void;
 
 export type DuckDBScalarInitFunction = (initInfo: DuckDBScalarFunctionInitInfo) => void;
 
+/**
+ * The chunk and output vector belong to DuckDB and throw once the call
+ * returns. Vectors already taken from them still read their values, which are
+ * copies.
+ */
 export type DuckDBScalarMainFunction = (
   functionInfo: DuckDBScalarFunctionInfo,
   inputDataChunk: DuckDBDataChunk,
@@ -20,6 +26,7 @@ export type DuckDBScalarMainFunction = (
 ) => void;
 
 export class DuckDBScalarFunction {
+  /** Low-level: the node-bindings `ScalarFunction`, read when registered. */
   readonly scalar_function: duckdb.ScalarFunction;
 
   public constructor() {
@@ -104,7 +111,7 @@ export class DuckDBScalarFunction {
     duckdb.scalar_function_set_function(this.scalar_function, (info, input, output) => {
       const functionInfo = new DuckDBScalarFunctionInfo(info);
       const inputDataChunk = new DuckDBDataChunk(input);
-      const outputVector = DuckDBVector.create(output, inputDataChunk.rowCount);
+      const outputVector = createDuckDBVector(output, inputDataChunk.rowCount);
       mainFunction(functionInfo, inputDataChunk, outputVector);
     });
   }

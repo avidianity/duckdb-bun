@@ -337,31 +337,6 @@ export function caseArb(depth = 3): fc.Arbitrary<FuzzCase> {
     );
 }
 
-/** Kinds whose vectors `staleAfterWrite` describes. */
-const STALE_KINDS = new Set(["BLOB", "BIT", "BIGNUM", "GEOMETRY", "MAP", "ARRAY"]);
-
-/**
- * True when `type` holds a kind that a DuckDBDataChunk cannot read back after
- * setRows() in `@duckdb/node-api`, the official package and ours alike.
- *
- * A vector object reads from the copy of the vector's memory that
- * `vector_get_data` returned when the object was built: the official binding
- * builds it with `Napi::Buffer::NewOrCopy` under
- * `NODE_API_NO_EXTERNAL_BUFFERS_ALLOWED`, so it is a copy, and ours matches.
- * The VARCHAR and LIST vectors answer getItem() from the values setItem()
- * stored, but the BLOB, BIT, BIGNUM, and GEOMETRY vectors, and the children of
- * MAP and ARRAY vectors, read that copy, which predates the write. A string in
- * it points wherever the uninitialized memory says. Both implementations then
- * read garbage or die: `BLOB` rows `[3 bytes], [2 bytes]`, `MAP(VARCHAR, INTEGER)`,
- * and `VARCHAR[2]` each end in SIGSEGV or SIGBUS on getRows().
- *
- * The same chunk appended with appendDataChunk(), and the same values written
- * by a function callback, reach DuckDB intact; only the direct read is skipped.
- */
-export function staleAfterWrite(type: FuzzType): boolean {
-  return kindsOf(type).some((kind) => STALE_KINDS.has(kind));
-}
-
 /** Every kind used in `type`, outermost first. */
 export function kindsOf(type: FuzzType): string[] {
   switch (type.kind) {

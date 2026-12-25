@@ -40,6 +40,6 @@ export class DuckDBSQLNullVector extends DuckDBVector<null> {
     this.validity.flush(this.vector);
   }
   public override slice(offset: number, length: number): DuckDBSQLNullVector {
-    return new DuckDBSQLNullVector(this.validity.slice(offset, length), this.vector, length);
+    return new DuckDBSQLNullVector(this.validity.slice(offset), this.vector, length);
   }
 }

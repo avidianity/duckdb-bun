@@ -20,6 +20,7 @@ import type { DuckDBValue } from "./values";
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
+  private cachedClientContext: DuckDBClientContext | undefined;
   constructor(connection: duckdb.Connection) {
     this.connection = connection;
     this.preparedStatements = new DuckDBPreparedStatementWeakRefCollection();
@@ -41,8 +42,12 @@ export class DuckDBConnection {
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
+  /** Returns the same object on every call. Throws once the connection is disconnected. */
   public getClientContext(): DuckDBClientContext {
-    return new DuckDBClientContext(duckdb.connection_get_client_context(this.connection));
+    // A cached client context makes no native call, so check here.
+    this.preparedStatements.assertOpen();
+    this.cachedClientContext ??= new DuckDBClientContext(duckdb.connection_get_client_context(this.connection));
+    return this.cachedClientContext;
   }
   public interrupt() {
     duckdb.interrupt(this.connection);
