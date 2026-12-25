@@ -74,12 +74,6 @@ To land the pull request:
 2. Do what the pull request lists under "Left for a human", such as steps 4 and 6 below, and push to the branch, which starts CI as usual.
 3. Merge it with CI green, and release the version it set, as [Releasing](#releasing) describes from step 3.
 
-### Workarounds to remove
-
-- From DuckDB 2.0.1 on, DuckDB enforces a `max_temp_directory_size` given when a database opens.
-  After that upgrade, remove "Settings applied after open" from `native/ABI.md`, `native/src/jobs.rs` and `src/bindings/api/database.ts`.
-  Keep `tests/api/temp-directory-limit.test.ts`, which measures the spill and must pass without the workaround.
-
 ### Rehearsing the upgrade
 
 `gh workflow run upstream-check.yml -f rehearse=true` runs the upgrade job against the pinned DuckDB and pushes nothing.

@@ -75,15 +75,7 @@ fn closing_frees_what_the_js_thread_left() {
     // SAFETY: handles are created on this thread and handed to the shim, which
     // frees them when the context closes.
     unsafe {
-        let database = finish(jobs::dbs_job_open(
-            std::ptr::null(),
-            0,
-            false,
-            null_mut(),
-            std::ptr::null(),
-            0,
-            false,
-        ));
+        let database = finish(jobs::dbs_job_open(std::ptr::null(), 0, false, null_mut()));
         handles::dbs_own(handles::KIND_DATABASE, database as *mut c_void);
         let connection = finish(jobs::dbs_job_connect(database as ffi::duckdb_database));
         handles::dbs_own(handles::KIND_CONNECTION, connection as *mut c_void);
