@@ -7,12 +7,11 @@
 //! when it gives one, the official fallback message otherwise, and any partial
 //! handle destroyed before JavaScript can see it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
-use std::mem::{MaybeUninit, size_of};
+use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
 
 use libduckdb_sys as ffi;
 
@@ -256,133 +255,11 @@ impl Drop for DefaultConfig {
     }
 }
 
-/// Settings applied with SQL once the database is open and before JavaScript sees it.
-///
-/// DuckDB 2.0.0 accepts `max_temp_directory_size` in a config and reports it, but never
-/// hands it to the buffer manager, so only `SET` enforces it (duckdb 2.0.1 fixes that).
-struct StartupSettings {
-    /// `max_temp_directory_size` as the caller wrote it; it is also in the config.
-    temp_limit: Option<String>,
-    /// Locks the configuration last: `SET` fails once it is locked.
-    lock: bool,
-}
-
-/// How DuckDB prints each `max_temp_directory_size` applied to an instance of a cache.
-/// Its lock also makes the settings of one instance apply as one step.
-static APPLIED_LIMITS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
-
-impl StartupSettings {
-    /// # Safety
-    ///
-    /// `temp_limit` is null or points to `temp_limit_len` readable bytes.
-    unsafe fn new(temp_limit: *const u8, temp_limit_len: usize, lock: bool) -> Self {
-        let temp_limit = (!temp_limit.is_null()).then(|| {
-            // SAFETY: the caller guarantees the bytes.
-            let bytes = unsafe { std::slice::from_raw_parts(temp_limit, temp_limit_len) };
-            String::from_utf8_lossy(bytes).into_owned()
-        });
-        StartupSettings { temp_limit, lock }
-    }
-
-    /// Applies the settings to `database`. An instance from a cache may be in use already:
-    /// one that is locked, or whose limit was changed since, stays as it is.
-    ///
-    /// # Safety
-    ///
-    /// `database` is live.
-    unsafe fn apply(&self, database: ffi::duckdb_database, cached: bool) -> Result<(), CString> {
-        let Some(limit) = &self.temp_limit else {
-            return Ok(());
-        };
-        // SAFETY: the caller guarantees a live database.
-        let connection = unsafe { SetupConnection::open(database) }?;
-        let mut applied = APPLIED_LIMITS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if cached {
-            if connection.text("SELECT current_setting('lock_configuration')")? == "true" {
-                return Ok(());
-            }
-            // An instance that already has this limit in its config got it through here, so
-            // a limit missing from the map means a new instance.
-            if let Some(printed) = applied.get(limit)
-                && *printed != connection.text(CURRENT_LIMIT)?
-            {
-                return Ok(());
-            }
-        }
-        let literal = limit.replace('\'', "''");
-        connection.text(&format!("SET GLOBAL max_temp_directory_size = '{literal}'"))?;
-        if cached && !applied.contains_key(limit) {
-            applied.insert(limit.clone(), connection.text(CURRENT_LIMIT)?);
-        }
-        if self.lock {
-            connection.text("SET GLOBAL lock_configuration = true")?;
-        }
-        Ok(())
-    }
-}
-
-const CURRENT_LIMIT: &str = "SELECT current_setting('max_temp_directory_size')";
-
-/// A connection of the shim's own, disconnected on drop.
-struct SetupConnection(ffi::duckdb_connection);
-
-impl SetupConnection {
-    /// # Safety
-    ///
-    /// `database` is live.
-    unsafe fn open(database: ffi::duckdb_database) -> Result<Self, CString> {
-        let mut connection: ffi::duckdb_connection = null_mut();
-        // SAFETY: the database is live and the out pointer is valid.
-        if is_success(unsafe { ffi::duckdb_connect(database, &mut connection) }) {
-            Ok(SetupConnection(connection))
-        } else {
-            Err(c"Failed to connect".to_owned())
-        }
-    }
-
-    /// Runs `sql` and returns its first value as text, empty when it has none.
-    fn text(&self, sql: &str) -> Result<String, CString> {
-        let sql = CString::new(sql).map_err(|_| c"Failed to query".to_owned())?;
-        let mut result = MaybeUninit::<ffi::duckdb_result>::zeroed();
-        // SAFETY: the connection is live, `sql` is NUL-terminated, and `duckdb_query` sets
-        // `result` whether it succeeds or not. The error and the value are copied before the
-        // destroy, and the value is freed once.
-        unsafe {
-            let state = ffi::duckdb_query(self.0, sql.as_ptr(), result.as_mut_ptr());
-            let outcome = if is_success(state) {
-                let value = ffi::duckdb_value_varchar(result.as_mut_ptr(), 0, 0);
-                let text = message_or(value, c"").to_string_lossy().into_owned();
-                ffi::duckdb_free(value.cast());
-                Ok(text)
-            } else {
-                Err(message_or(
-                    ffi::duckdb_result_error(result.as_mut_ptr()),
-                    c"Failed to query",
-                ))
-            };
-            ffi::duckdb_destroy_result(result.as_mut_ptr());
-            outcome
-        }
-    }
-}
-
-impl Drop for SetupConnection {
-    fn drop(&mut self) {
-        // SAFETY: the connection is live and owned by this value.
-        unsafe { ffi::duckdb_disconnect(&mut self.0) };
-    }
-}
-
 /// Shared body of `open` and `get_or_create_from_cache`. `open` receives the
 /// path (or null), the database out pointer, the config and the error out pointer.
-/// The database is closed again when `settings` do not apply.
 fn open_database(
     path: Option<Vec<u8>>,
     config: usize,
-    settings: &StartupSettings,
-    cached: bool,
     fallback: &CStr,
     open: impl FnOnce(
         *const c_char,
@@ -407,15 +284,7 @@ fn open_database(
     // pointers are valid; `open` relies on that.
     let state = open(path_ptr, &mut database, config, &mut error);
     if is_success(state) {
-        // SAFETY: `database` was just opened.
-        return match unsafe { settings.apply(database, cached) } {
-            Ok(()) => Ok((database as u64, 0)),
-            Err(message) => {
-                // SAFETY: closed once; JavaScript never sees it.
-                unsafe { ffi::duckdb_close(&mut database) };
-                Err(message)
-            }
-        };
+        return Ok((database as u64, 0));
     }
     // SAFETY: `error` is null or a string DuckDB allocated for us to free.
     let message = unsafe { message_or(error, fallback) };
@@ -491,29 +360,21 @@ fn prepare_with(
 /// # Safety
 ///
 /// `path` points to `path_len` readable bytes when `has_path`; `config` is null
-/// or a live config that stays alive until the job completes; `temp_limit` is
-/// null or points to `temp_limit_len` readable bytes.
+/// or a live config that stays alive until the job completes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbs_job_open(
     path: *const u8,
     path_len: usize,
     has_path: bool,
     config: ffi::duckdb_config,
-    temp_limit: *const u8,
-    temp_limit_len: usize,
-    lock: bool,
 ) -> *mut Job {
     // SAFETY: the caller guarantees the path bytes.
     let path = has_path.then(|| unsafe { copy_c_string(path, path_len) });
-    // SAFETY: the caller guarantees the limit bytes.
-    let settings = unsafe { StartupSettings::new(temp_limit, temp_limit_len, lock) };
     let config = config as usize;
     spawn(OP_OPEN, 0, move || {
         open_database(
             path,
             config,
-            &settings,
-            false,
             c"Failed to open",
             |path, database, config, error| {
                 // SAFETY: forwarded from `open_database`.
@@ -535,22 +396,15 @@ pub unsafe extern "C" fn dbs_job_get_or_create_from_cache(
     path_len: usize,
     has_path: bool,
     config: ffi::duckdb_config,
-    temp_limit: *const u8,
-    temp_limit_len: usize,
-    lock: bool,
 ) -> *mut Job {
     // SAFETY: the caller guarantees the path bytes.
     let path = has_path.then(|| unsafe { copy_c_string(path, path_len) });
-    // SAFETY: the caller guarantees the limit bytes.
-    let settings = unsafe { StartupSettings::new(temp_limit, temp_limit_len, lock) };
     let config = config as usize;
     let cache = cache as usize;
     spawn(OP_GET_OR_CREATE_FROM_CACHE, cache as u64, move || {
         open_database(
             path,
             config,
-            &settings,
-            true,
             c"Failed to get or create from cache",
             move |path, database, config, error| {
                 // SAFETY: forwarded from `open_database`; the cache is live.

@@ -1,6 +1,7 @@
 // A query that runs out of memory must reject with DuckDB's Out of Memory error
 // and leave the process alive (duckdb-node-neo #3060; the query is the
-// reproduction from duckdb/duckdb#26441, with memory_limit 2GB and 4 threads).
+// reproduction from duckdb/duckdb#26441, with tighter limits, because DuckDB 2.0.1
+// completes it under the reported ones).
 // Each implementation runs in its own child process, so an abort is observable.
 // Both outcomes are printed; only ours is asserted, because the official binding is not ours to fix.
 

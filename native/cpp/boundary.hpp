@@ -1,7 +1,7 @@
 // The C++ exception boundary between libduckdb and bun:ffi (docs/adr/0003, native/ABI.md).
 //
 // Many libduckdb C API functions let a C++ exception escape on bad input, such as
-// duckdb_to_date() with month 0. Through bun:ffi that aborts the process, and Rust
+// duckdb_get_bignum() on text that is not a number. Through bun:ffi that aborts the process, and Rust
 // cannot catch a C++ exception, so every C API function JavaScript calls goes through
 // a generated wrapper in capi.cpp that catches it, records its message for the
 // calling thread, and returns a zero value. The binding checks the flag after the

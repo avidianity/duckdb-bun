@@ -25,11 +25,8 @@ const shimAbi = {
   dbs_exception_flag: { args: [], returns: "ptr" },
   dbs_take_exception: { args: [], returns: "ptr" },
 
-  dbs_job_open: { args: ["ptr", "usize", "bool", "ptr", "ptr", "usize", "bool"], returns: "ptr" },
-  dbs_job_get_or_create_from_cache: {
-    args: ["ptr", "ptr", "usize", "bool", "ptr", "ptr", "usize", "bool"],
-    returns: "ptr",
-  },
+  dbs_job_open: { args: ["ptr", "usize", "bool", "ptr"], returns: "ptr" },
+  dbs_job_get_or_create_from_cache: { args: ["ptr", "ptr", "usize", "bool", "ptr"], returns: "ptr" },
   dbs_job_connect: { args: ["ptr"], returns: "ptr" },
   dbs_job_query: { args: ["ptr", "ptr", "usize"], returns: "ptr" },
   dbs_job_prepare: { args: ["ptr", "ptr", "usize"], returns: "ptr" },

@@ -8,7 +8,7 @@ import { expectResult } from "./utils/expectResult";
 
 suite("config", () => {
   test("config_count", () => {
-    expect(duckdb.config_count()).toBe(377);
+    expect(duckdb.config_count()).toBe(405);
   });
   test("get_config_flag", () => {
     expect(duckdb.get_config_flag(0).name).toBe("access_mode");
