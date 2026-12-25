@@ -9,6 +9,7 @@
 // previous release of this package (bench/baseline.ts).
 import { parseArgs } from "node:util";
 import { assertRealOfficialBinding } from "../tests/official-binding.ts";
+import { collectGarbage } from "./collect-garbage.ts";
 import { startRssSampler } from "./rss-sampler.ts";
 import { SCENARIOS, type ScenarioContext } from "./scenarios.ts";
 
@@ -113,7 +114,7 @@ async function main(): Promise<void> {
       await scenario.setup?.(ctx);
       if (scenario.warmup) await scenario.run(ctx, -1);
       for (let i = 0; i < runs; i++) {
-        Bun.gc(true);
+        await collectGarbage();
         peakRssBytes = Math.max(peakRssBytes, sampler.peakBytes());
         sampler.nextSpan();
         runPeakRssBytes = 0;
