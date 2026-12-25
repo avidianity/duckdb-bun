@@ -3,22 +3,41 @@
 //! message hold the exception until the binding takes it.
 
 use std::ffi::CStr;
-use std::thread;
+use std::{ptr, slice, thread};
 
 use duckdb_bun_shim::boundary::{dbs_capi_table, dbs_exception_flag, dbs_take_exception};
 use libduckdb_sys as ffi;
 
 unsafe extern "C" {
-    fn dbs_cxx_to_date(date: *const ffi::duckdb_date_struct, out: *mut ffi::duckdb_date);
+    fn dbs_cxx_get_bignum(value: ffi::duckdb_value, out: *mut ffi::duckdb_bignum);
 }
 
-/// Calls the wrapper of `duckdb_to_date` for `parts` and returns its result.
-fn to_date(year: i32, month: i8, day: i8) -> i32 {
-    let parts = ffi::duckdb_date_struct { year, month, day };
-    let mut out = ffi::duckdb_date { days: -1 };
-    // SAFETY: both pointers are valid for the call.
-    unsafe { dbs_cxx_to_date(&parts, &mut out) };
-    out.days
+/// Calls the wrapper of `duckdb_get_bignum` for a VARCHAR value of `text` and
+/// returns the bytes of its result. DuckDB casts the value, and throws a C++
+/// exception when `text` is not a number.
+fn get_bignum(text: &CStr) -> Option<Vec<u8>> {
+    let mut out = ffi::duckdb_bignum {
+        data: ptr::dangling_mut(),
+        size: 1,
+        is_negative: true,
+    };
+    // SAFETY: `text` is NUL-terminated, both pointers are valid for the call, and the
+    // value is destroyed once, after its last use.
+    unsafe {
+        let mut value = ffi::duckdb_create_varchar(text.as_ptr());
+        dbs_cxx_get_bignum(value, &mut out);
+        ffi::duckdb_destroy_value(&mut value);
+    }
+    if out.data.is_null() {
+        assert_eq!((out.size, out.is_negative), (0, false), "a zero value");
+        return None;
+    }
+    // SAFETY: `data` holds `size` bytes from duckdb_malloc, freed once after the copy.
+    unsafe {
+        let bytes = slice::from_raw_parts(out.data, out.size as usize).to_vec();
+        ffi::duckdb_free(out.data.cast());
+        Some(bytes)
+    }
 }
 
 /// The calling thread's flag.
@@ -44,41 +63,45 @@ fn take() -> Option<String> {
 
 #[test]
 fn a_caught_exception_sets_the_flag_until_taken() {
-    assert_eq!(to_date(1970, 1, 2), 1);
+    assert_eq!(get_bignum(c"7"), Some(vec![7]));
     assert_eq!(flag(), 0);
 
-    // DuckDB throws a ConversionException for month 0; the wrapper writes a zero date.
-    assert_eq!(to_date(2025, 0, 1), 0);
+    // DuckDB throws an InvalidInputException for text that is not a number; the
+    // wrapper writes a zero value.
+    assert_eq!(get_bignum(c"abc"), None);
     assert_eq!(flag(), 1);
     let message = take().expect("the exception has a message");
     assert!(
-        message.contains(r#""exception_type":"Conversion""#),
+        message.contains(r#""exception_type":"Invalid Input""#),
         "{message}"
     );
-    assert!(message.contains("Date out of range: 2025-0-1"), "{message}");
+    assert!(
+        message.contains("Could not convert string 'abc' to BIGNUM"),
+        "{message}"
+    );
     assert_eq!(flag(), 0);
     assert_eq!(take(), None);
 
     // A later exception replaces an untaken one.
-    to_date(2025, 13, 1);
-    to_date(2025, 0, 1);
-    assert!(take().unwrap().contains("2025-0-1"));
+    get_bignum(c"first");
+    get_bignum(c"second");
+    assert!(take().unwrap().contains("'second'"));
 }
 
 #[test]
 fn each_thread_has_its_own_flag() {
-    to_date(2025, 0, 1);
+    get_bignum(c"outer");
     assert_eq!(flag(), 1);
     let other = thread::spawn(|| {
         let before = flag();
-        to_date(2025, 0, 2);
+        get_bignum(c"inner");
         (before, take())
     })
     .join()
     .unwrap();
     assert_eq!(other.0, 0);
-    assert!(other.1.unwrap().contains("2025-0-2"));
-    assert!(take().unwrap().contains("2025-0-1"));
+    assert!(other.1.unwrap().contains("'inner'"));
+    assert!(take().unwrap().contains("'outer'"));
 }
 
 #[test]
@@ -88,7 +111,7 @@ fn the_table_holds_every_wrapper() {
     let table = unsafe { dbs_capi_table(&mut count) };
     assert!(count > 500, "{count} wrappers");
     // SAFETY: the table holds `count` entries.
-    let entries = unsafe { std::slice::from_raw_parts(table, count) };
+    let entries = unsafe { slice::from_raw_parts(table, count) };
     assert!(entries.iter().all(|entry| !entry.is_null()));
-    assert!(entries.contains(&(dbs_cxx_to_date as *const std::ffi::c_void)));
+    assert!(entries.contains(&(dbs_cxx_get_bignum as *const std::ffi::c_void)));
 }

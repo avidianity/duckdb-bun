@@ -15,13 +15,13 @@
 // which tests/fuzz/values.test.ts and the official suites cover.
 //
 // C++ exceptions: many libduckdb C API functions throw a C++ exception on bad
-// input, such as to_date() with month 0, to_timestamp() past the timestamp range,
-// and get_bignum() or get_blob() on a value that does not cast. Bun's N-API turns
-// the exception into "A native exception was thrown" for the official binding on
-// macOS, and into an Error whose message is the exception's raw what(), DuckDB's
-// JSON, on Linux. Ours catches it in the shim (native/cpp/boundary.hpp) and throws
-// the message DuckDB builds from it, such as "Conversion Error: Date out of range:
-// 2025-0-1". Where the official binding reports the raw what(), ours must throw
+// input, such as get_bignum() or get_blob() on a value that does not cast. Bun's
+// N-API turns the exception into "A native exception was thrown" for the official
+// binding on macOS, and into an Error whose message is the exception's raw
+// what(), DuckDB's JSON, on Linux. Ours catches it in the shim
+// (native/cpp/boundary.hpp) and throws the message DuckDB builds from it, such as
+// "Invalid Input Error: Failed to cast value: Unimplemented type for cast (BIGINT
+// -> BLOB)". Where the official binding reports the raw what(), ours must throw
 // exactly that message; where it reports a native exception, ours must throw an
 // Error with a DuckDB message. Both then count as equal.
 //

@@ -40,61 +40,10 @@ fn open_error_is_duckdb_message() {
     common::init();
     let path = "/nonexistent-duckdb-bun-dir/sub/db.duckdb";
     // SAFETY: `path` is readable for the call; null config takes the default.
-    let message = finish(unsafe {
-        jobs::dbs_job_open(
-            path.as_ptr(),
-            path.len(),
-            true,
-            null_mut(),
-            std::ptr::null(),
-            0,
-            false,
-        )
-    })
-    .expect_err("open fails");
+    let message =
+        finish(unsafe { jobs::dbs_job_open(path.as_ptr(), path.len(), true, null_mut()) })
+            .expect_err("open fails");
     assert!(message.contains("nonexistent-duckdb-bun-dir"), "{message}");
-}
-
-#[test]
-fn a_limit_that_does_not_apply_closes_the_database() {
-    let _serial = serial();
-    common::init();
-    let path = ":memory:limit";
-    let limit = "it's no size";
-    let open = |config: ffi::duckdb_config, cache, limit: Option<&str>| {
-        let (bytes, len) = limit.map_or((std::ptr::null(), 0), |text| (text.as_ptr(), text.len()));
-        // SAFETY: the strings, the cache and the config outlive the job.
-        finish(unsafe {
-            jobs::dbs_job_get_or_create_from_cache(
-                cache,
-                path.as_ptr(),
-                path.len(),
-                true,
-                config,
-                bytes,
-                len,
-                false,
-            )
-        })
-    };
-    // SAFETY: every handle is live until its one destroy.
-    unsafe {
-        let mut cache = ffi::duckdb_create_instance_cache();
-        let message = open(null_mut(), cache, Some(limit)).expect_err("the limit is invalid");
-        assert!(message.contains("Memory must have a number"), "{message}");
-
-        // The cache rejects another configuration while the first instance is open.
-        let mut config: ffi::duckdb_config = null_mut();
-        assert_eq!(ffi::duckdb_create_config(&mut config), ffi::DuckDBSuccess);
-        let state = ffi::duckdb_set_config(config, c"threads".as_ptr(), c"1".as_ptr());
-        assert_eq!(state, ffi::DuckDBSuccess);
-        let mut database = open(config, cache, None)
-            .expect("the failed instance is closed")
-            .0 as ffi::duckdb_database;
-        ffi::duckdb_close(&mut database);
-        ffi::duckdb_destroy_config(&mut config);
-        ffi::duckdb_destroy_instance_cache(&mut cache);
-    }
 }
 
 #[test]

@@ -26,12 +26,12 @@ SELECT count(*) AS lists, sum(len(s)) AS sites FROM lists`;
 
 const instance = await api.DuckDBInstance.create(":memory:");
 const connection = await instance.connect();
-await connection.run("SET memory_limit = '2GB'");
+await connection.run("SET memory_limit = '500MB'");
 await connection.run("SET threads = 4");
 await connection.run(`SET temp_directory = '${tempDirectory}'`);
-// Caps spilling, so the query ends in an Out of Memory error rather than
-// completing after writing gigabytes to disk.
-await connection.run("SET max_temp_directory_size = '1GB'");
+// Caps spilling, so the query ends in an Out of Memory error rather than completing.
+// DuckDB 2.0.1 completes it within 2GB and spills about 790 MiB under 500MB, so both limits are far below its need.
+await connection.run("SET max_temp_directory_size = '100MB'");
 try {
   const reader = await connection.runAndReadAll(SQL);
   console.log(JSON.stringify({ outcome: "completed", rows: reader.getRowsJson() }));
