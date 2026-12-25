@@ -12,7 +12,7 @@
 //
 // A failure names the seed and path to replay, and the test to filter on.
 import { writeFileSync } from "node:fs";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 export const DEFAULT_RUNS = 300;
 
@@ -38,15 +38,30 @@ console.log(`fuzz: FC_SEED=${SEED} FUZZ_RUNS=${RUNS}${PATH ? ` FC_PATH=${PATH}` 
  * rethrows fast-check's report, which holds the shrunk counterexample, with the
  * command that replays it.
  */
-export async function check<T>(name: string, property: fc.IAsyncProperty<T>, weight = 1): Promise<void> {
+export async function check<T>(name: string, property: fc.Property<T>, weight = 1): Promise<void> {
   current = name;
   const numRuns = Math.max(1, Math.round(RUNS * weight));
-  const details = await fc.check(property, { seed: SEED, path: PATH, numRuns, endOnFailure: PATH !== undefined });
-  if (!details.failed) return;
-  const replay = `FC_SEED=${details.seed} FC_PATH=${details.counterexamplePath} bun test tests/fuzz -t ${JSON.stringify(name)}`;
-  throw new Error(`${fc.defaultReportMessage(details)}\n\nReplay: ${replay}`, {
-    cause: details.errorInstance,
+  let details: fc.RunDetails<T> | undefined;
+  const keepDetails: fc.Plugin<T> = () => ({
+    onAllRunsComplete(runDetails) {
+      details = runDetails;
+    },
   });
+  try {
+    await fc.assert(property, {
+      seed: SEED,
+      path: PATH,
+      numRuns,
+      endOnFailure: PATH !== undefined,
+      plugins: [keepDetails],
+    });
+  } catch (error) {
+    // Without a failing case there is no path to replay.
+    if (!details?.counterexamplePath) throw error;
+    const report = error instanceof Error ? error.message : String(error);
+    const replay = `FC_SEED=${details.seed} FC_PATH=${details.counterexamplePath} bun test tests/fuzz -t ${JSON.stringify(name)}`;
+    throw new Error(`${report}\n\nReplay: ${replay}`, { cause: details.errorInstance });
+  }
 }
 
 const TRACE = process.env.FUZZ_TRACE || undefined;

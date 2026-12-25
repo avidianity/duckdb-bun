@@ -12,7 +12,18 @@ use libduckdb_sys as ffi;
 fn nothing_runs_before_init() {
     // SAFETY: handles are created, used on this thread, and destroyed once.
     unsafe {
-        assert!(jobs::dbs_job_open(std::ptr::null(), 0, false, null_mut()).is_null());
+        assert!(
+            jobs::dbs_job_open(
+                std::ptr::null(),
+                0,
+                false,
+                null_mut(),
+                std::ptr::null(),
+                0,
+                false
+            )
+            .is_null()
+        );
 
         let mut database: ffi::duckdb_database = null_mut();
         assert_eq!(

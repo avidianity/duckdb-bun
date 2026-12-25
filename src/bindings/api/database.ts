@@ -24,6 +24,7 @@ import { cstr, decode, readCString, slot, slotValue, structBuffer, utf8 } from "
 import { duckdb, shim } from "../runtime/native.ts";
 import { RingOp, record } from "../runtime/ring.ts";
 import { callContext } from "../runtime/trace.ts";
+import { create_varchar, get_bool } from "./values.ts";
 
 /** The `duckdb_api` value the official binding sets on every config it creates. */
 const DEFAULT_DUCKDB_API = "node-neo-bindings";
@@ -42,6 +43,33 @@ export function create_instance_cache(): InstanceCache {
   return asHandle(own("instance cache", duckdb.duckdb_create_instance_cache() as Pointer));
 }
 
+/**
+ * What a config holds that DuckDB 2.0.0 does not enforce when it opens a database with it.
+ * The shim applies it with SQL before the open completes (native/ABI.md, "Settings applied after open").
+ */
+interface StartupSettings {
+  /** `max_temp_directory_size` as the caller wrote it. */
+  tempLimit?: string;
+  /** `lock_configuration` is on. */
+  lock: boolean;
+}
+
+const startupSettings = new WeakMap<object, StartupSettings>();
+
+/**
+ * The `lock_configuration` a config carries while the shim locks the database itself. DuckDB reads it as false.
+ * An instance cache compares option text, so this spelling keeps such a config apart from one that says "false".
+ */
+const DEFERRED_LOCK = "fALSe";
+
+/** The shim's arguments for the settings `config` needs applied after the open. */
+function startupArguments(config: object | undefined): [limit: Uint8Array | null, length: number, lock: boolean] {
+  const settings = config && startupSettings.get(config);
+  if (settings?.tempLimit === undefined) return [null, 0, false];
+  const { bytes, length } = utf8(settings.tempLimit);
+  return [bytes, length, settings.lock];
+}
+
 // The official binding's async workers read the path before the handles.
 
 export function get_or_create_from_cache(cache: InstanceCache, path?: string, config?: Config): Promise<Database> {
@@ -49,6 +77,7 @@ export function get_or_create_from_cache(cache: InstanceCache, path?: string, co
   const cacheHandle = handleOf(cache, "instance cache");
   const configHandle = config === undefined ? undefined : handleOf(config, "config");
   const handles = configHandle ? [cacheHandle, configHandle] : [cacheHandle];
+  const settings = startupArguments(configHandle);
   return runJob(
     callContext("get_or_create_from_cache"),
     handles,
@@ -59,6 +88,7 @@ export function get_or_create_from_cache(cache: InstanceCache, path?: string, co
         length,
         path !== undefined,
         configHandle?.ptr ?? null,
+        ...settings,
       ) as Pointer | null,
     databaseFrom,
   );
@@ -67,10 +97,12 @@ export function get_or_create_from_cache(cache: InstanceCache, path?: string, co
 export function open(path?: string, config?: Config): Promise<Database> {
   const { bytes, length } = utf8(path === undefined ? "" : expectString(path));
   const configHandle = config === undefined ? undefined : handleOf(config, "config");
+  const settings = startupArguments(configHandle);
   return runJob(
     callContext("open"),
     configHandle ? [configHandle] : [],
-    () => shim.dbs_job_open(bytes, length, path !== undefined, configHandle?.ptr ?? null) as Pointer | null,
+    () =>
+      shim.dbs_job_open(bytes, length, path !== undefined, configHandle?.ptr ?? null, ...settings) as Pointer | null,
     databaseFrom,
   );
 }
@@ -116,6 +148,21 @@ export function get_config_flag(index: number): ConfigFlag {
 export function set_config(config: Config, name: string, option: string): void {
   const ptr = unwrap(config, "config");
   if (duckdb.duckdb_set_config(ptr, cstr(expectString(name)), cstr(expectString(option)))) {
+    throw new Error("Failed to set config");
+  }
+  recordStartupSetting(config, name.toLowerCase(), option);
+}
+
+/** Keeps the settings the shim applies after the open, once DuckDB has accepted them. */
+function recordStartupSetting(config: Config, name: string, option: string): void {
+  if (name !== "max_temp_directory_size" && name !== "lock_configuration") return;
+  const settings = startupSettings.get(config) ?? { lock: false };
+  startupSettings.set(config, settings);
+  if (name === "max_temp_directory_size") settings.tempLimit = option;
+  else settings.lock = get_bool(create_varchar(option));
+  if (settings.tempLimit === undefined || !settings.lock) return;
+  // The limit must be set before the lock, so the database opens unlocked and the shim locks it.
+  if (duckdb.duckdb_set_config(unwrap(config, "config"), cstr("lock_configuration"), cstr(DEFERRED_LOCK))) {
     throw new Error("Failed to set config");
   }
 }
