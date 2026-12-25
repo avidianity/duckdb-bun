@@ -68,6 +68,8 @@ const WORKER = join(import.meta.dir, "fixtures", "concurrency-worker.ts");
 const CLOSED_ERRORS = [
   /^INTERRUPT Error: Interrupted!$/,
   /connection disconnected/,
+  // The API layer refuses a statement whose connection disconnected while it was being prepared.
+  /^Connection disconnected$/,
   /^Connection Error: /,
   /^(Pending result|Result) destroyed$/,
   /^Invalid Input Error: Attempting to execute a prepared statement after its connection was closed!$/,
