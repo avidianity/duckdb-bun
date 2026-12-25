@@ -277,7 +277,7 @@ jobs:
       # The one exception to the Bun-only rule: npm trusted publishing needs the npm CLI (11.5.1 or newer)
       # and Node 22.14.0 or newer, so this job installs Node only to run `npm publish`.
       # Node 26.13.1 ships npm 11.20.0.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
           registry-url: https://registry.npmjs.org
