@@ -13,7 +13,7 @@ It loads libduckdb as a plain shared library, so `bun build --compile` produces 
 import { DuckDBInstance } from "@avidian/duckdb-bun"; // was "@duckdb/node-api"
 ```
 
-Version 1.1.0 bundles DuckDB v2.0.1; [Versions](#versions) maps every release.
+Version 1.1.1 bundles DuckDB v2.0.1; [Versions](#versions) maps every release.
 
 ## Install
 
@@ -53,6 +53,7 @@ Every release is a stable version, so a range such as `^1.0.0` takes every compa
 | 1.0.2 | 2.0.0 | 2.0.0-r.1 |
 | 1.0.3 | 2.0.0 | 2.0.0-r.1 |
 | 1.1.0 | 2.0.1 | 2.0.1-r.1 |
+| 1.1.1 | 2.0.1 | 2.0.1-r.2 |
 
 Releases 1.0.0 to 1.0.3 are tested on Bun 1.4.4.
 `main` is tested on Bun 1.5.0, and each later release on the version in its `engines.bun`.
@@ -230,6 +231,7 @@ Each CI run uploads its full tables as the `bench-<platform>` artifact.
 
 ## Known issues
 
+- Some API that `@duckdb/node-api` added in 2.0.1-r.2 is not available yet: file systems, configuration options, copy functions, log storage, the catalog classes, `Symbol.dispose`, and the result column getters of a table function's bind info.
 - In a `bun build --compile` binary, each Worker that loads the package copies libduckdb and the shim into a new temporary folder and loads its own copy.
   Starting many Workers leaves those folders behind, and the main thread's `diagnostics()` does not count the Workers' native work.
 - A Worker terminated in the few microseconds between a query's native thread starting and DuckDB beginning that query does not interrupt it.
