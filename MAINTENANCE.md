@@ -171,6 +171,9 @@ Dependabot proposes weekly updates for GitHub Actions, the Bun dependencies, and
 It ignores `@duckdb/node-api` and `libduckdb-sys`, which move with a DuckDB upgrade, and `@types/bun` and `typescript`, which move with the Bun pin.
 Bun is pinned in `package.json` (`engines`, `packageManager`, and `@types/bun`); every workflow reads it from `packageManager` through `setup-bun`'s `bun-version-file`.
 Change the Bun pin, the `oven/bun` image digest in `.github/workflows/ci.yml`, and `@types/bun` together, and set `typescript` to the version `bun -p process.versions.typescript` prints, which writes the published declarations (ADR 0010).
+`engines.bun` stays one exact version, not a range.
+CI tests one Bun version, and the bindings rest on Bun behavior that is experimental or undocumented (thread-safe `JSCallback`, and the order below), so a range would claim versions nothing here has run.
+Bun does not check `engines` when it installs a package, so the exact version states what is tested and does not stop an install on another Bun.
 A Worker frees its native work in a Node-API cleanup hook that Bun runs before it destroys the Worker's VM (ADR 0008).
 That order is Bun's behavior, not a documented contract: on a Bun upgrade, re-read `VirtualMachine::on_exit` and `teardown` in Bun's source at the new tag, and run `bun run test:worker-terminate`.
 Rust is pinned in `rust-toolchain.toml`, and the `rust` image tag and digest in the workflows must match it.
