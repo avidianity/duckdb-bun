@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as dc from "../../src/bindings/api/data-chunk.ts";
 import * as db from "../../src/bindings/api/database.ts";
 import * as q from "../../src/bindings/api/query.ts";
+import * as vec from "../../src/bindings/api/vector.ts";
 import { StatementType, Type } from "../../src/bindings/generated/contract.ts";
 
 let database: Awaited<ReturnType<typeof db.open>>;
@@ -66,6 +67,32 @@ test("prepare, bind and execute, with official bind errors", async () => {
   q.destroy_result_sync(result);
   q.destroy_prepare_sync(prepared);
   await expect(q.execute_prepared(prepared)).rejects.toStrictEqual(new Error("Failed to execute prepared statement"));
+});
+
+test("bind_blob reads any typed array by its byte length and refuses anything else as the official binding does", async () => {
+  const prepared = await q.prepare(
+    connection,
+    "SELECT $1::BLOB = '\\x01\\x02'::BLOB AS same, octet_length($1::BLOB) AS n",
+  );
+  const bound = async () => {
+    const result = await q.execute_prepared(prepared);
+    const chunk = q.result_get_chunk(result, 0);
+    const read = (column: number, bytes: number) =>
+      Buffer.from(vec.vector_get_data(dc.data_chunk_get_vector(chunk, column), bytes));
+    return { same: read(0, 1)[0] === 1, length: Number(read(1, 8).readBigInt64LE()) };
+  };
+  q.bind_blob(prepared, 1, new Uint8Array([9, 1, 2, 9]).subarray(1, 3));
+  expect(await bound()).toEqual({ same: true, length: 2 });
+  q.bind_blob(prepared, 1, new Uint16Array([0x0201]) as never);
+  expect(await bound()).toEqual({ same: true, length: 2 });
+  q.bind_blob(prepared, 1, new Uint8Array(0));
+  expect(await bound()).toEqual({ same: false, length: 0 });
+  for (const wrong of [null, undefined, prepared, "x", [1], new ArrayBuffer(1), new DataView(new ArrayBuffer(1))]) {
+    expect(() => q.bind_blob(prepared, 1, wrong as never)).toThrow(new Error("Invalid argument"));
+    // The statement and the index are checked first, and nothing is bound.
+    expect(() => q.bind_blob(null as never, 1, wrong as never)).toThrow(/^Invalid prepared statement argument$/);
+  }
+  q.destroy_prepare_sync(prepared);
 });
 
 test("pending results run tasks and execute on a native thread", async () => {

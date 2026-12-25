@@ -37,6 +37,7 @@ import {
   timestampNanosecondsFromObject,
   timestampSecondsFromObject,
   timeTzFromObject,
+  typedArrayBytes,
   uhugeintFromBigInt,
   uint32FromNumber,
   uint64FromBigInt,
@@ -92,16 +93,6 @@ function getStruct<T>(
   const out = structBuffer(layout);
   call(pointer, out);
   return decode<T>(layout, out);
-}
-
-/**
- * The bytes of a TypedArray, as node-addon-api's Uint8Array cast reads them:
- * any TypedArray is accepted by its byte length, and anything else fails in
- * napi_get_typedarray_info with N-API's "Invalid argument".
- */
-function typedArrayBytes(data: unknown): Uint8Array {
-  if (!ArrayBuffer.isView(data) || data instanceof DataView) throw new Error("Invalid argument");
-  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
 /** `bytes`, or one padding byte for an empty view, whose address bun:ffi cannot take. */
