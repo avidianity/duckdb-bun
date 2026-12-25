@@ -37,7 +37,7 @@ The package publishes declarations in `dist/`, and a consumer's type checker rea
 
 - Making the source compile under every consumer's options: there is no strictest set of options, and every new flag in a consumer could break the build again.
 - Publishing compiled JavaScript as well: Bun runs the source as it is, and `bun build --compile` embeds it; a second copy of the code would only be another thing to keep in step.
-- Generating declarations with `isolatedDeclarations` or another tool: `tsc` is the reference implementation, and `bun check` matches its version, 7.0.2.
+- Generating declarations with `isolatedDeclarations` or another tool: `tsc` is the reference implementation, and `bun check` matches its version: 7.0.2 on Bun 1.4.4, and 7.1.2 on Bun 1.5.0.
 
 ## Consequences
 

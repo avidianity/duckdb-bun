@@ -258,7 +258,8 @@ try {
           fail(`${file} of the ${platform} artifact differs from the tag's`);
         }
       } else {
-        // copyFile, not Bun.write: on Bun 1.4.4, Bun.write to a BunFile whose exists() was awaited writes 0 bytes.
+        // copyFile, not Bun.write: on Bun 1.4.4, Bun.write to a BunFile whose exists() was awaited wrote 0 bytes.
+        // Bun 1.5.0 writes them on Linux x64; macOS, where this script also runs, was not retested.
         await copyFile(source, target);
       }
     }

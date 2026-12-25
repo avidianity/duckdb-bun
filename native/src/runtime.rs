@@ -469,7 +469,7 @@ pub extern "C" fn dbs_context_hooked() -> bool {
 }
 
 /// Coverage builds on Linux only (`cargo llvm-cov` sets `cfg(coverage)`). The profiler runtime
-/// writes the coverage profile from an `atexit` hook, but Bun 1.4.4 ends a process on Linux with
+/// writes the coverage profile from an `atexit` hook, but Bun 1.5.0 ends a process on Linux with
 /// `quick_exit` (`src/bun_core/Global.rs`), which runs only `at_quick_exit` hooks, so the shim's
 /// profile from every Bun process was lost. Release builds do not contain this function.
 #[cfg(all(coverage, target_os = "linux"))]
