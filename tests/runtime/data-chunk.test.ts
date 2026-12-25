@@ -52,7 +52,7 @@ test("vector_get_validity is null until the mask is made writable", () => {
   const vector = duckdb.data_chunk_get_vector(chunk, 0);
   expect(duckdb.vector_get_validity(vector, 8)).toBeNull();
   expect(() => duckdb.copy_data_to_vector_validity(vector, 0, new ArrayBuffer(8), 0, 8)).toThrow(
-    new Error("Vector has no validity mask"),
+    new Error("Vector validity is not writable; call vector_ensure_validity_writable first"),
   );
   duckdb.vector_ensure_validity_writable(vector);
   const mask = duckdb.vector_get_validity(vector, 8);

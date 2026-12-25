@@ -31,3 +31,17 @@ They are ours since the fork ([ADR 0009](../../docs/adr/0009-the-api-layer-is-ou
 - Upstream's `tsconfig.json` files and the API suite's Vitest benchmarks were left out.
 
 Later changes are in the Git history of these paths.
+
+## Ported since the fork
+
+From `v2.0.1-r.2`, with its tests:
+
+- VARIANT and GEOMETRY values can be written, bound and appended (`src/api/vectors/encodeVariant.ts`, `VariantLogicalType.ts`).
+- Infinite DATE, TIMESTAMP_S and TIMESTAMP_MS values print as `infinity` and `-infinity`, and VARCHAR values keep a leading U+FEFF.
+- Values written to a vector can be read back, and slices share the storage and validity of their vector.
+- The bindings check vector ranges, refuse handles whose callback, connection, database or statement is gone, and let work in flight finish (`src/bindings/runtime/vector-bounds.ts`, `connections.ts`, [ADR 0002](../../docs/adr/0002-handles-are-objects-freed-by-a-finalization-registry.md)).
+
+Differences from `v2.0.1-r.2` kept on purpose:
+
+- `DuckDBVector.create`, the public vector constructors, `DuckDBPreparedStatementCollection` and `get_data_from_pointer`, which upstream removed, stay, because removing them breaks the API.
+- A prepared statement in flight holds its connection, so `disconnectSync` cannot fail it.

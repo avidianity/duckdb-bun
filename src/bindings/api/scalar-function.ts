@@ -25,20 +25,23 @@ import type {
   ScalarFunctionMainFunction,
   Vector,
 } from "../generated/contract.ts";
+import { FunctionDatabase } from "../runtime/connections.ts";
 import { expectFunction, expectReferenceable, expectString } from "../runtime/convert.ts";
 import { allocateId, CallKind, setCallHandler } from "../runtime/dispatch.ts";
-import { type Handle, handleOf, type Kind, unwrap } from "../runtime/handle.ts";
+import { type Handle, handleForDestroy, type Kind, unwrap } from "../runtime/handle.ts";
 import { borrow, own } from "../runtime/kinds.ts";
-import { cstr, slot, slotValue } from "../runtime/marshal.ts";
+import { cstr } from "../runtime/marshal.ts";
 import { duckdb, shim } from "../runtime/native.ts";
 import { RingOp, record } from "../runtime/ring.ts";
 import { CallbackScope, runInScope, storeUserData, userDataOf } from "../runtime/scope.ts";
+import { trackChunk, trackVector, zeroStrings } from "../runtime/vector-bounds.ts";
 
 function asHandle<T>(handle: Handle): T {
   return handle as unknown as T;
 }
 
 interface ScalarFunctionState {
+  readonly database: FunctionDatabase;
   extraInfo: unknown;
   bind?: ScalarFunctionBindFunction;
   init?: ScalarFunctionInitFunction;
@@ -98,8 +101,11 @@ function handlerFor(state: ScalarFunctionState) {
       }
       case CallKind.scalarMain: {
         const handle = callInfo(scope, "scalar function info", info, state);
-        const chunk = scope.adopt(borrow("data chunk", input));
-        const vector = scope.adopt(borrow("vector", output));
+        // The output holds as many rows as the input, uninitialized.
+        const rows = Number(duckdb.duckdb_data_chunk_get_size(input));
+        zeroStrings(output, 0, rows);
+        const chunk = trackChunk(scope.adopt(borrow("data chunk", input)), { rows, resetRows: rows, input: true });
+        const vector = trackVector(scope.adopt(borrow("vector", output)), rows);
         runInScope(
           scope,
           () => state.main?.(asHandle(handle), asHandle<DataChunk>(chunk), asHandle<Vector>(vector)),
@@ -133,13 +139,13 @@ function applyCallbacks(ptr: Pointer, state: ScalarFunctionState): void {
 
 export function create_scalar_function(): ScalarFunction {
   const handle = own("scalar function", duckdb.duckdb_create_scalar_function() as Pointer);
-  states.set(handle, { extraInfo: undefined });
+  states.set(handle, { database: new FunctionDatabase(), extraInfo: undefined });
   return asHandle(handle);
 }
 
 export function destroy_scalar_function_sync(scalar_function: ScalarFunction): void {
   // A no-op once destroyed, as duckdb_destroy_scalar_function is.
-  handleOf(scalar_function, "scalar function").requestDestroy();
+  handleForDestroy(scalar_function, "scalar function").requestDestroy();
 }
 
 export function scalar_function_set_name(scalar_function: ScalarFunction, name: string): void {
@@ -192,6 +198,7 @@ export function register_scalar_function(connection: Connection, scalar_function
   const { ptr, state } = stateOf(scalar_function);
   if (ptr !== null) applyCallbacks(ptr, state);
   record(RingOp.registerScalarFunction, ptr);
+  state.database.record(connection as unknown as Handle);
   if (duckdb.duckdb_register_scalar_function(connectionPtr, ptr)) {
     throw new Error("Failed to register scalar function");
   }
@@ -213,17 +220,9 @@ export function scalar_function_bind_get_extra_info(bind_info: ScalarFunctionBin
   return infoState(bind_info, "scalar function bind info").state.extraInfo as object | undefined;
 }
 
-function clientContext(get: (out: BigUint64Array) => void): ClientContext {
-  const out = slot();
-  get(out);
-  const context = slotValue(out);
-  if (context === null) throw new Error("Failed to get client context");
-  return asHandle(own("client context", context));
-}
-
 export function scalar_function_get_client_context(bind_info: ScalarFunctionBindInfo): ClientContext {
-  const ptr = unwrap(bind_info, "scalar function bind info");
-  return clientContext((out) => duckdb.duckdb_scalar_function_get_client_context(ptr, out));
+  const { ptr, state } = infoState(bind_info, "scalar function bind info");
+  return asHandle(state.database.callbackContext((out) => duckdb.duckdb_scalar_function_get_client_context(ptr, out)));
 }
 
 // --- init ---------------------------------------------------------------------------------------
@@ -239,8 +238,10 @@ export function scalar_function_init_set_state(init_info: ScalarFunctionInitInfo
 }
 
 export function scalar_function_init_get_client_context(init_info: ScalarFunctionInitInfo): ClientContext {
-  const ptr = unwrap(init_info, "scalar function init info");
-  return clientContext((out) => duckdb.duckdb_scalar_function_init_get_client_context(ptr, out));
+  const { ptr, state } = infoState(init_info, "scalar function init info");
+  return asHandle(
+    state.database.callbackContext((out) => duckdb.duckdb_scalar_function_init_get_client_context(ptr, out)),
+  );
 }
 
 export function scalar_function_init_get_bind_data(init_info: ScalarFunctionInitInfo): object | undefined {

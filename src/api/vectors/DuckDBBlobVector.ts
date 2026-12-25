@@ -14,6 +14,8 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
   private readonly vector: duckdb.Vector;
   private readonly itemOffset: number;
   private readonly _itemCount: number;
+  // Indexed from the root vector's first row, so a slice shares these with
+  // its parent: a write through either is visible to both.
   private readonly itemCache: (DuckDBBlobValue | null | undefined)[];
   private readonly itemCacheDirty: boolean[];
   constructor(
@@ -22,6 +24,8 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     vector: duckdb.Vector,
     itemOffset: number,
     itemCount: number,
+    itemCache: (DuckDBBlobValue | null | undefined)[] = [],
+    itemCacheDirty: boolean[] = [],
   ) {
     super();
     this.dataView = dataView;
@@ -29,8 +33,8 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     this.vector = vector;
     this.itemOffset = itemOffset;
     this._itemCount = itemCount;
-    this.itemCache = [];
-    this.itemCacheDirty = [];
+    this.itemCache = itemCache;
+    this.itemCacheDirty = itemCacheDirty;
   }
   static fromRawVector(vector: duckdb.Vector, itemCount: number): DuckDBBlobVector {
     const data = vectorData(vector, itemCount * 16);
@@ -45,33 +49,47 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBBlobValue | null {
-    return this.validity.itemValid(itemIndex) ? new DuckDBBlobValue(getBuffer(this.dataView, itemIndex * 16)) : null;
+    const cachedItem = this.itemCache[this.itemOffset + itemIndex];
+    if (cachedItem !== undefined) {
+      return cachedItem;
+    }
+    if (!this.validity.itemValid(itemIndex)) {
+      return null;
+    }
+    const bytes = getBuffer(this.dataView, itemIndex * 16, this.vector, this.itemOffset + itemIndex);
+    return bytes ? new DuckDBBlobValue(bytes) : null;
   }
   /**
    * Returns the raw bytes for the item at `itemIndex`, or null if the item
    * is SQL NULL. Avoids the `Buffer.from(...)` copy that `getItem` does.
    *
-   * The returned `Uint8Array` is a view over the underlying string_t
-   * backing buffer for inline payloads (≤12 bytes); for larger payloads
+   * The returned `Uint8Array` is a view into a copy of the vector's
+   * string_t data for inline payloads (≤12 bytes); for larger payloads
    * it's a fresh allocation returned by the native bindings. Treat the
    * result as read-only either way.
    */
   public getItemBytes(itemIndex: number): Uint8Array | null {
-    return this.validity.itemValid(itemIndex) ? getStringBytes(this.dataView, itemIndex * 16) : null;
+    const cachedItem = this.itemCache[this.itemOffset + itemIndex];
+    if (cachedItem !== undefined) {
+      return cachedItem?.bytes ?? null;
+    }
+    return this.validity.itemValid(itemIndex)
+      ? getStringBytes(this.dataView, itemIndex * 16, this.vector, this.itemOffset + itemIndex)
+      : null;
   }
   public override setItem(itemIndex: number, value: DuckDBBlobValue | null) {
-    this.itemCache[itemIndex] = value;
+    this.itemCache[this.itemOffset + itemIndex] = value;
     this.validity.setItemValid(itemIndex, value != null);
-    this.itemCacheDirty[itemIndex] = true;
+    this.itemCacheDirty[this.itemOffset + itemIndex] = true;
   }
   public override flush() {
     for (let itemIndex = 0; itemIndex < this._itemCount; itemIndex++) {
-      if (this.itemCacheDirty[itemIndex]) {
-        const cachedItem = this.itemCache[itemIndex];
+      if (this.itemCacheDirty[this.itemOffset + itemIndex]) {
+        const cachedItem = this.itemCache[this.itemOffset + itemIndex];
         if (cachedItem !== undefined && cachedItem !== null) {
           duckdb.vector_assign_string_element_len(this.vector, this.itemOffset + itemIndex, cachedItem.bytes);
         }
-        this.itemCacheDirty[itemIndex] = false;
+        this.itemCacheDirty[this.itemOffset + itemIndex] = false;
       }
     }
     this.validity.flush(this.vector);
@@ -79,10 +97,12 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
   public override slice(offset: number, length: number): DuckDBBlobVector {
     return new DuckDBBlobVector(
       new DataView(this.dataView.buffer, this.dataView.byteOffset + offset * 16, length * 16),
-      this.validity.slice(offset, length),
+      this.validity.slice(offset),
       this.vector,
-      offset,
+      this.itemOffset + offset,
       length,
+      this.itemCache,
+      this.itemCacheDirty,
     );
   }
 }

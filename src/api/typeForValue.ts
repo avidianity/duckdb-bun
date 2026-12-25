@@ -12,6 +12,7 @@ import {
   DECIMAL,
   DOUBLE,
   type DuckDBType,
+  GEOMETRY,
   HUGEINT,
   INTEGER,
   INTERVAL,
@@ -40,6 +41,7 @@ import {
   DuckDBBlobValue,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBGeometryValue,
   DuckDBIntervalValue,
   DuckDBListValue,
   DuckDBMapValue,
@@ -91,6 +93,8 @@ export function typeForValue(value: DuckDBValue): DuckDBType {
           return DATE;
         } else if (value instanceof DuckDBDecimalValue) {
           return DECIMAL(value.width, value.scale);
+        } else if (value instanceof DuckDBGeometryValue) {
+          return GEOMETRY;
         } else if (value instanceof DuckDBIntervalValue) {
           return INTERVAL;
         } else if (value instanceof DuckDBListValue) {

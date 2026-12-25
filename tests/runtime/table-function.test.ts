@@ -157,16 +157,16 @@ test("handles a callback received die when it returns", async () => {
   expect(await allRows("SELECT * FROM keeps_handles(1)")).toEqual([]);
   if (!saved) throw new Error("the function never ran");
   expect(() => duckdb.bind_get_parameter_count(saved?.bind as TableFunctionBindInfo)).toThrow(
-    new Error("Invalid table function bind info argument"),
+    new Error("Callback info used after its callback returned"),
   );
   expect(() => duckdb.init_get_column_count(saved?.init as TableFunctionInitInfo)).toThrow(
-    new Error("Invalid table function init info argument"),
+    new Error("Callback info used after its callback returned"),
   );
   expect(() => duckdb.function_get_bind_data(saved?.info as TableFunctionInfo)).toThrow(
-    new Error("Invalid table function info argument"),
+    new Error("Callback info used after its callback returned"),
   );
   expect(() => duckdb.data_chunk_get_size(saved?.output as DataChunk)).toThrow(
-    new Error("Invalid data chunk argument"),
+    new Error("Data chunk used after its callback returned"),
   );
 });
 

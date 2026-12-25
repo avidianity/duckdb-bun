@@ -15,6 +15,8 @@ A `FinalizationRegistry` frees the native object when the handle is collected, a
 A function given a handle of the wrong type throws the official binding's error, such as "Invalid connection argument".
 A handle that a native call is using counts the call in `inFlight`; an explicit destroy then only marks it, and the last call to finish frees it, the rule `bindings/src/externals.h` applies to results and pending results.
 A handle borrowed from another, such as a vector of a data chunk, holds a reference to its owner and frees nothing.
+A handle refuses use once what it stands for is gone, with the official binding's error, such as "Prepared statement destroyed", "Connection disconnected" or "Vector used after its callback returned".
+A client context keeps its connection alive, and an execute in flight holds the connection its statement was prepared on, so a disconnect waits for it.
 A native thread never reads memory the JS heap owns: the shim copies strings, and results are allocated with `duckdb_malloc`.
 
 ## Consequences

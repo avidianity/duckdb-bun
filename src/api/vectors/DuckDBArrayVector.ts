@@ -6,6 +6,7 @@ import { DuckDBArrayType } from "../DuckDBType";
 import { DuckDBArrayValue } from "../values";
 import { DuckDBValidity } from "./DuckDBValidity";
 import { DuckDBVector } from "./DuckDBVector";
+import { createDuckDBVector } from "./vectorRegistry";
 
 export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
   private readonly arrayType: DuckDBArrayType;
@@ -31,7 +32,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     const validity = DuckDBValidity.fromVector(vector, itemCount);
     const child_vector = duckdb.array_vector_get_child(vector);
     const childItemsPerArray = DuckDBArrayVector.itemSize(arrayType) * arrayType.length;
-    const childData = DuckDBVector.create(child_vector, itemCount * childItemsPerArray, arrayType.valueType);
+    const childData = createDuckDBVector(child_vector, itemCount * childItemsPerArray, arrayType.valueType);
     return new DuckDBArrayVector(arrayType, validity, vector, childData, itemCount);
   }
   private static itemSize(arrayType: DuckDBArrayType): number {
@@ -77,7 +78,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
   public override slice(offset: number, length: number): DuckDBArrayVector {
     return new DuckDBArrayVector(
       this.arrayType,
-      this.validity.slice(offset, length),
+      this.validity.slice(offset),
       this.vector,
       this.childData.slice(offset * this.arrayType.length, length * this.arrayType.length),
       length,

@@ -42,10 +42,8 @@ test("names are passed as UTF-8, and arguments of the wrong type fail with N-API
   );
 });
 
-test("create_logical_type refuses VARIANT after Uint32Value coercion", () => {
-  expect(() => lt.create_logical_type((Type.VARIANT + 0.5) as Type)).toThrow(
-    "Cannot create a VARIANT logical type; see https://github.com/duckdb/duckdb/issues/24680",
-  );
+test("create_logical_type creates VARIANT after Uint32Value coercion", () => {
+  expect(lt.get_type_id(lt.create_logical_type((Type.VARIANT + 0.5) as Type))).toBe(Type.VARIANT);
   expect(lt.get_type_id(lt.create_logical_type(Type.DECIMAL))).toBe(Type.INVALID);
 });
 

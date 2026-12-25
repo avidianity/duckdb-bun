@@ -1667,6 +1667,15 @@ export function validity_set_row_valid(validity: Uint8Array, row_index: number):
 
 // ADDED
 /**
+ * Returns a copy of the bytes of the `duckdb_string_t` at `row_index` of a VARCHAR, BLOB, BIT, BIGNUM or GEOMETRY
+ * vector, or null if the row is NULL. A row that was never written reads as an empty string.
+ *
+ * Throws if the vector doesn't hold strings, or `row_index` is past the rows it holds.
+ */
+export function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null;
+
+// ADDED
+/**
  * Read a pointer from `array_buffer` at `pointer_offset`, then read and return `byte_count` bytes from that pointer.
  *
  * Used to read from `duckdb_string_t`s with non-inlined data that are embedded in VARCHAR, BLOB, and BIT vectors.

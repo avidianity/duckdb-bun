@@ -1,7 +1,8 @@
 // Derived from duckdb-node-neo v2.0.0-r.1 (https://github.com/duckdb/duckdb-node-neo).
 // Copyright 2018-2025 Stichting DuckDB Foundation. MIT License; src/api/LICENSE holds the notice.
 
-import { ANY, DuckDBDataChunk, INTEGER, LIST, STRUCT, VARCHAR } from "../../src/api";
+import { ANY, DuckDBConnection, DuckDBDataChunk, INTEGER, LIST, STRUCT, VARCHAR } from "../../src/api";
+import duckdb from "../../src/bindings/index.ts";
 import { expect, test } from "../vitest-shim.ts";
 
 // `duckdb_create_data_chunk` returns null for a column type it will not
@@ -37,4 +38,52 @@ test("accepted types, including none, still create a chunk", () => {
   expect(DuckDBDataChunk.create([LIST(INTEGER)]).columnCount).toBe(1);
   // Zero columns is a legitimate chunk, not a refusal.
   expect(DuckDBDataChunk.create([]).columnCount).toBe(0);
+});
+
+test("reset gives the chunk new column vectors", () => {
+  const longString = "a string longer than twelve bytes";
+  const chunk = DuckDBDataChunk.create([VARCHAR], 2);
+  chunk.setColumnValues(0, [longString, "short"]);
+  const before = chunk.getColumnVector(0);
+  chunk.reset();
+  expect(chunk.rowCount).toBe(0);
+  const after = chunk.getColumnVector(0);
+  expect(after).not.toBe(before);
+  expect(after.itemCount).toBe(0);
+  chunk.rowCount = 2;
+  chunk.setColumnValues(0, ["short", longString]);
+  expect(new DuckDBDataChunk(chunk.chunk).getColumnValues(0)).toEqual(["short", longString]);
+});
+
+test("a reset chunk from a materialized result refills past the rows it had", async () => {
+  const connection = await DuckDBConnection.create();
+  const sql = "select range::INTEGER as i from range(5)";
+  for (const chunk of [await (await connection.run(sql)).fetchChunk(), (await connection.run(sql)).getChunk(0)]) {
+    if (!chunk) throw new Error("no chunk");
+    chunk.reset();
+    chunk.rowCount = 10;
+    chunk.setColumnValues(0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(chunk.getColumnValues(0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const values = Array.from({ length: duckdb.vector_size() }, (_, i) => i);
+    chunk.rowCount = values.length;
+    chunk.setColumnValues(0, values);
+    expect(chunk.getColumnValues(0)).toEqual(values);
+  }
+  connection.disconnectSync();
+});
+
+test("a reset chunk from a streaming result refills only the rows it had", async () => {
+  const connection = await DuckDBConnection.create();
+  const chunk = await (await connection.stream("select range::INTEGER as i from range(5)")).fetchChunk();
+  if (!chunk) throw new Error("no chunk");
+  chunk.reset();
+  chunk.rowCount = 5;
+  chunk.setColumnValues(0, [5, 6, 7, 8, 9]);
+  expect(chunk.getColumnValues(0)).toEqual([5, 6, 7, 8, 9]);
+  chunk.reset();
+  expect(() => {
+    chunk.rowCount = 10;
+  }).toThrowError("Data chunk size 10 is more than the chunk can hold");
+  expect(chunk.rowCount).toBe(0);
+  connection.disconnectSync();
 });

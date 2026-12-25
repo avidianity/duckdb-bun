@@ -6,6 +6,7 @@ import type { DuckDBStructType } from "../DuckDBType";
 import { DuckDBStructValue, type DuckDBValue } from "../values";
 import { DuckDBValidity } from "./DuckDBValidity";
 import { DuckDBVector } from "./DuckDBVector";
+import { createDuckDBVector } from "./vectorRegistry";
 
 export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
   private readonly structType: DuckDBStructType;
@@ -32,7 +33,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     const entryVectors: DuckDBVector[] = [];
     for (let i = 0; i < entryCount; i++) {
       const child_vector = duckdb.struct_vector_get_child(vector, i);
-      entryVectors.push(DuckDBVector.create(child_vector, itemCount, structType.entryTypes[i]));
+      entryVectors.push(createDuckDBVector(child_vector, itemCount, structType.entryTypes[i]));
     }
     const validity = DuckDBValidity.fromVector(vector, itemCount);
     return new DuckDBStructVector(structType, itemCount, entryVectors, validity, vector);
@@ -106,7 +107,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
       this.structType,
       length,
       this.entryVectors.map((entryVector) => entryVector.slice(offset, length)),
-      this.validity.slice(offset, length),
+      this.validity.slice(offset),
       this.vector,
     );
   }

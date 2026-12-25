@@ -6,13 +6,15 @@
 // the same value, or the same error class and message. A crash of either process
 // is a failure; FUZZ_TRACE (tests/fuzz/config.ts) names the sequence behind it.
 //
-// Left out on purpose: the calls that are memory-unsafe by contract, because
-// their arguments are trusted byte counts, offsets, or row indexes that neither
-// binding checks (vector_get_data, vector_get_validity, get_data_from_pointer,
-// copy_data_to_vector*, validity_set_*, vector_assign_string_element*,
-// list_vector_*, struct_vector_get_child, array_vector_get_child,
-// vector_reference_value, create_vector); and everything that takes a callback,
-// which tests/fuzz/values.test.ts and the official suites cover.
+// Left out on purpose: the calls that take byte counts, offsets, or row indexes
+// into DuckDB's memory (vector_get_data, vector_get_validity,
+// get_data_from_pointer, copy_data_to_vector*, validity_set_*,
+// vector_assign_string_element*, vector_get_string_data, list_vector_*,
+// struct_vector_get_child, array_vector_get_child, vector_reference_value,
+// create_vector): their reads can return uninitialized memory, which two
+// processes never share. tests/bindings/vector_bounds.test.ts and
+// vector_string_data.test.ts cover their bounds. Also left out is everything that
+// takes a callback, which tests/fuzz/values.test.ts and the suites cover.
 //
 // C++ exceptions: many libduckdb C API functions throw a C++ exception on bad
 // input, such as get_bignum() or get_blob() on a value that does not cast. Bun's

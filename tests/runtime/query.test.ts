@@ -66,7 +66,18 @@ test("prepare, bind and execute, with official bind errors", async () => {
   q.result_get_chunk(result, 0);
   q.destroy_result_sync(result);
   q.destroy_prepare_sync(prepared);
-  await expect(q.execute_prepared(prepared)).rejects.toStrictEqual(new Error("Failed to execute prepared statement"));
+  expect(() => q.execute_prepared(prepared)).toThrow(new Error("Prepared statement destroyed"));
+});
+
+test("a prepared statement in flight completes when its connection is disconnected", async () => {
+  // Repeated, because each attempt races the native thread that runs the statement.
+  for (let i = 0; i < 50; i++) {
+    const closing = await db.connect(database);
+    const prepared = await q.prepare(closing, "SELECT sum(range) FROM range(1000)");
+    const running = i % 2 === 0 ? q.execute_prepared(prepared) : q.execute_prepared_streaming(prepared);
+    db.disconnect_sync(closing);
+    expect(q.column_count(await running)).toBe(1);
+  }
 });
 
 test("bind_blob reads any typed array by its byte length and refuses anything else as the official binding does", async () => {

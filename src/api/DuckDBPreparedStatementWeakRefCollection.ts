@@ -7,7 +7,19 @@ import type { DuckDBPreparedStatementCollection } from "./DuckDBPreparedStatemen
 export class DuckDBPreparedStatementWeakRefCollection implements DuckDBPreparedStatementCollection {
   preparedStatements: WeakRef<DuckDBPreparedStatement>[] = [];
   lastPruneTime: number = 0;
+  private closed = false;
+  /** Throws once the connection that owns the statements is disconnected. */
+  public assertOpen() {
+    if (this.closed) {
+      throw new Error("Connection disconnected");
+    }
+  }
+  /** Destroys `prepared` and throws if its connection disconnected while it was being prepared. */
   public add(prepared: DuckDBPreparedStatement) {
+    if (this.closed) {
+      prepared.destroySync();
+    }
+    this.assertOpen();
     const now = performance.now();
     if (now - this.lastPruneTime > 1000) {
       this.lastPruneTime = now;
@@ -16,6 +28,7 @@ export class DuckDBPreparedStatementWeakRefCollection implements DuckDBPreparedS
     this.preparedStatements.push(new WeakRef(prepared));
   }
   public destroySync() {
+    this.closed = true;
     for (const preparedRef of this.preparedStatements) {
       const prepared = preparedRef.deref();
       if (prepared) {

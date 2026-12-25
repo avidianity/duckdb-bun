@@ -108,7 +108,7 @@ function expectDataVector(
       expectedVector.validity ? expectedVector.validity[row] : true,
       `${vectorName} row[${row}]`,
     );
-    expect(getValue(expectedLogicalType, validity, dv, row), `${vectorName} row[${row}]`).toStrictEqual(
+    expect(getValue(expectedLogicalType, validity, vector, dv, row), `${vectorName} row[${row}]`).toStrictEqual(
       expectedVector.values[row],
     );
   }

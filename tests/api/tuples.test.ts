@@ -232,7 +232,7 @@ describe("writing tuples", () => {
     const chunk = DuckDBDataChunk.create([INT_VARCHAR, type], 2);
     chunk.setColumnValues(0, [tupleValue([1, "a"]), null]);
     chunk.setColumnValues(1, [listValue([tupleValue([2, "b"]), tupleValue([3, "c"])]), listValue([])]);
-    assert.instanceOf(chunk.getColumnVector(0), DuckDBTupleVector);
+    assert.isTrue(chunk.getColumnVector(0) instanceof DuckDBTupleVector);
     assert.deepEqual(chunkRowsJS(chunk), [
       [
         [1, "a"],

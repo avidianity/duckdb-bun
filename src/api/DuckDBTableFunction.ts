@@ -18,10 +18,14 @@ export type DuckDBTableInitFunction = (initInfo: DuckDBTableFunctionInitInfo) =>
  * Set `outputDataChunk.rowCount` before writing, then write that many rows to
  * each column vector. A row count of zero reports that the scan is finished, so
  * a function that never sets zero never terminates.
+ *
+ * The chunk belongs to DuckDB and throws once the call returns. Column vectors
+ * already taken from it still read their values, which are copies.
  */
 export type DuckDBTableMainFunction = (functionInfo: DuckDBTableFunctionInfo, outputDataChunk: DuckDBDataChunk) => void;
 
 export class DuckDBTableFunction {
+  /** Low-level: the node-bindings `TableFunction`, read when registered. */
   readonly table_function: duckdb.TableFunction;
 
   public constructor() {

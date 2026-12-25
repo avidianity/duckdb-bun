@@ -11,8 +11,11 @@ export class DuckDBTinyIntVector extends DuckDBVector<number> {
   private readonly items: Int8Array;
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
-  constructor(items: Int8Array, validity: DuckDBValidity, vector: duckdb.Vector) {
+  /** This vector's first row in the native vector; nonzero for a slice. */
+  private readonly itemOffset: number;
+  constructor(items: Int8Array, validity: DuckDBValidity, vector: duckdb.Vector, itemOffset = 0) {
     super();
+    this.itemOffset = itemOffset;
     this.items = items;
     this.validity = validity;
     this.vector = vector;
@@ -50,7 +53,7 @@ export class DuckDBTinyIntVector extends DuckDBVector<number> {
   public override flush() {
     duckdb.copy_data_to_vector(
       this.vector,
-      0,
+      this.itemOffset * this.items.BYTES_PER_ELEMENT,
       this.items.buffer as ArrayBuffer,
       this.items.byteOffset,
       this.items.byteLength,
@@ -59,9 +62,10 @@ export class DuckDBTinyIntVector extends DuckDBVector<number> {
   }
   public override slice(offset: number, length: number): DuckDBTinyIntVector {
     return new DuckDBTinyIntVector(
-      this.items.slice(offset, offset + length),
-      this.validity.slice(offset, length),
+      this.items.subarray(offset, offset + length),
+      this.validity.slice(offset),
       this.vector,
+      this.itemOffset + offset,
     );
   }
 }

@@ -238,7 +238,7 @@ suite("query", () => {
               ]), // 31: bit (x0010001 00101110 00101010 11010111, xxx10101)
               data(1, validity, [0, 1, null]), // 32: small_enum
               data(2, validity, [0, 299, null]), // 33: medium_enum
-              data(4, validity, [0, useLargeEnum ? 69999 : 1, null]), // 34: large_enum
+              data(useLargeEnum ? 4 : 1, validity, [0, useLargeEnum ? 69999 : 1, null]), // 34: large_enum
               list(
                 validity,
                 [[0n, 0n], [0n, 5n], null],
@@ -292,7 +292,7 @@ suite("query", () => {
                   [[0n, 0n], [0n, 5n], null, [5n, 0n], [5n, 5n]],
                   10,
                   data(
-                    10,
+                    4,
                     [true, true, false, false, true, true, true, false, false, true],
                     [42, 999, null, null, -42, 42, 999, null, null, -42],
                   ),

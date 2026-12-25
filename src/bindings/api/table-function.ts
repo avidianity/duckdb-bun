@@ -20,6 +20,7 @@ import type {
   TableFunctionMainFunction,
   Value,
 } from "../generated/contract.ts";
+import { FunctionDatabase } from "../runtime/connections.ts";
 import {
   expectBoolean,
   expectFunction,
@@ -29,18 +30,21 @@ import {
   uint32FromNumber,
 } from "../runtime/convert.ts";
 import { allocateId, CallKind, setCallHandler } from "../runtime/dispatch.ts";
-import { type Handle, handleOf, type Kind, unwrap } from "../runtime/handle.ts";
+import { type Handle, handleForDestroy, type Kind, unwrap } from "../runtime/handle.ts";
 import { borrow, own } from "../runtime/kinds.ts";
-import { cstr, slot, slotValue } from "../runtime/marshal.ts";
+import { cstr } from "../runtime/marshal.ts";
 import { duckdb, shim } from "../runtime/native.ts";
 import { RingOp, record } from "../runtime/ring.ts";
 import { CallbackScope, runInScope, storeUserData, userDataOf } from "../runtime/scope.ts";
+import { trackChunk, zeroChunkStrings } from "../runtime/vector-bounds.ts";
+import { vector_size } from "./data-chunk.ts";
 
 function asHandle<T>(handle: Handle): T {
   return handle as unknown as T;
 }
 
 interface TableFunctionState {
+  readonly database: FunctionDatabase;
   extraInfo: unknown;
   bind?: TableFunctionBindFunction;
   init?: TableFunctionInitFunction;
@@ -110,7 +114,9 @@ function handlerFor(state: TableFunctionState) {
         const scope = new CallbackScope();
         const handle = callInfo(scope, "table function info", info, state);
         // The shim passes the main function's output chunk as the call's input.
-        const output = scope.adopt(borrow("data chunk", input));
+        const rows = vector_size();
+        zeroChunkStrings(input, rows);
+        const output = trackChunk(scope.adopt(borrow("data chunk", input)), { rows, resetRows: rows, input: false });
         runInScope(
           scope,
           () => state.main?.(asHandle(handle), asHandle<DataChunk>(output)),
@@ -153,13 +159,13 @@ function applyCallbacks(ptr: Pointer, state: TableFunctionState): void {
 
 export function create_table_function(): TableFunction {
   const handle = own("table function", duckdb.duckdb_create_table_function() as Pointer);
-  states.set(handle, { extraInfo: undefined });
+  states.set(handle, { database: new FunctionDatabase(), extraInfo: undefined });
   return asHandle(handle);
 }
 
 export function destroy_table_function_sync(table_function: TableFunction): void {
   // A no-op once destroyed, as duckdb_destroy_table_function is.
-  handleOf(table_function, "table function").requestDestroy();
+  handleForDestroy(table_function, "table function").requestDestroy();
 }
 
 export function table_function_set_name(table_function: TableFunction, name: string): void {
@@ -213,6 +219,7 @@ export function register_table_function(connection: Connection, table_function: 
   const { ptr, state } = stateOf(table_function);
   if (ptr !== null) applyCallbacks(ptr, state);
   record(RingOp.registerTableFunction, ptr);
+  state.database.record(connection as unknown as Handle);
   if (duckdb.duckdb_register_table_function(connectionPtr, ptr)) {
     throw new Error("Failed to register table function");
   }
@@ -226,11 +233,8 @@ export function bind_get_extra_info(bind_info: TableFunctionBindInfo): object | 
 
 export function table_function_get_client_context(bind_info: TableFunctionBindInfo): ClientContext {
   const ptr = unwrap(bind_info, "table function bind info");
-  const out = slot();
-  duckdb.duckdb_table_function_get_client_context(ptr, out);
-  const context = slotValue(out);
-  if (context === null) throw new Error("Failed to get client context");
-  return asHandle(own("client context", context));
+  const { database } = infoStates.get(bind_info as object) as TableFunctionState;
+  return asHandle(database.callbackContext((out) => duckdb.duckdb_table_function_get_client_context(ptr, out)));
 }
 
 export function bind_add_result_column(

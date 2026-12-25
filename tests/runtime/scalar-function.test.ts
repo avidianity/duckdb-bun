@@ -142,10 +142,12 @@ test("handles a callback received die when it returns, and copies outlive them",
   await duckdb.query(connection, "SELECT keeps_handles(1)");
   if (!saved) throw new Error("the function never ran");
   const { info, input, output, vector, data } = saved;
-  expect(() => duckdb.scalar_function_get_extra_info(info)).toThrow(new Error("Invalid scalar function info argument"));
-  expect(() => duckdb.data_chunk_get_size(input)).toThrow(new Error("Invalid data chunk argument"));
-  expect(() => duckdb.vector_get_data(output, 8)).toThrow(new Error("Invalid vector argument"));
-  expect(() => duckdb.vector_get_data(vector, 8)).toThrow(new Error("Invalid vector argument"));
+  expect(() => duckdb.scalar_function_get_extra_info(info)).toThrow(
+    new Error("Callback info used after its callback returned"),
+  );
+  expect(() => duckdb.data_chunk_get_size(input)).toThrow(new Error("Data chunk used after its callback returned"));
+  expect(() => duckdb.vector_get_data(output, 8)).toThrow(new Error("Vector used after its callback returned"));
+  expect(() => duckdb.vector_get_data(vector, 8)).toThrow(new Error("Vector used after its callback returned"));
   expect(data.byteLength).toBe(8);
   expect(() => duckdb.get_data_from_pointer(data.buffer as ArrayBuffer, 0, 1)).toThrow(
     new Error("Invalid vector argument"),
@@ -168,6 +170,6 @@ test("registration needs a main function, and setters check their arguments", ()
   duckdb.destroy_scalar_function_sync(scalar_function);
   duckdb.destroy_scalar_function_sync(scalar_function);
   expect(() => duckdb.register_scalar_function(connection, scalar_function)).toThrow(
-    new Error("Failed to register scalar function"),
+    new Error("Scalar function has been destroyed"),
   );
 });
