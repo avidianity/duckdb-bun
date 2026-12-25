@@ -11,7 +11,7 @@ The project rule is that code that is not TypeScript is written in Rust.
 ## Decision
 
 The shim is the Rust crate in `native/`, built as a cdylib per platform and shipped in each platform package next to libduckdb.
-It declares the DuckDB C API through `libduckdb-sys` 1.20000.1 (DuckDB 2.0.0) with default features off, so it links dynamically to the shipped libduckdb with no download and no bundled copy.
+It declares the DuckDB C API through `libduckdb-sys` 1.20001.0 (DuckDB 2.0.1) with default features off, so it links dynamically to the shipped libduckdb with no download and no bundled copy.
 It is linked with an rpath of `$ORIGIN` on Linux and `@loader_path` on macOS, so it finds the libduckdb beside it.
 The linux-x64 release build runs in the `rust:1.99.1-bookworm` image, so it needs glibc 2.36 or newer.
 `native/ABI.md` is the contract between the shim and `src/bindings/`.

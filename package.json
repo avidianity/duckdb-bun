@@ -86,7 +86,7 @@
     "@biomejs/biome": "2.6.9",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@commitlint/types": "21.2.3",
+    "@commitlint/types": "21.3.0",
     "@duckdb/node-api": "2.0.1-r.1",
     "@types/bun": "1.5.0",
     "@types/chai": "5.2.3",
