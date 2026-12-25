@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml/badge.svg)](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-![DuckDB v2.0.0](https://img.shields.io/badge/DuckDB-v2.0.0-yellow)
+![DuckDB v2.0.1](https://img.shields.io/badge/DuckDB-v2.0.1-yellow)
 ![Bun 1.4.4](https://img.shields.io/badge/Bun-1.4.4-black)
 
 A Bun-native, drop-in reimplementation of [`@duckdb/node-api`](https://www.npmjs.com/package/@duckdb/node-api) over the libduckdb C API through [`bun:ffi`](https://bun.com/docs/runtime/ffi), with no N-API addon.
@@ -62,7 +62,7 @@ At run time, `DUCKDB_VERSION` holds the bundled DuckDB version, and `diagnostics
 ```ts
 import { DUCKDB_VERSION } from "@avidian/duckdb-bun";
 
-console.log(DUCKDB_VERSION); // "2.0.0"
+console.log(DUCKDB_VERSION); // "2.0.1"
 ```
 
 ## Usage

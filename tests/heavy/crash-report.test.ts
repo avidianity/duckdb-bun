@@ -5,6 +5,7 @@
 
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { DUCKDB_VERSION_TAG } from "../../src/version.ts";
 
 const CHILD = join(import.meta.dir, "fixtures", "crash-child.ts");
 
@@ -30,7 +31,8 @@ test("a null dereference on the JS thread prints the report and dies of SIGSEGV"
   expect(stdout).not.toContain("the crash hook returned");
   expect(exitCode).not.toBe(0);
   expect(stderr).toMatch(/\[duckdb-bun\] fatal signal (11 \(SIGSEGV\)|10 \(SIGBUS\)) on thread js/);
-  expect(stderr).toMatch(/\[duckdb-bun\] package \S+, duckdb v2\.0\.0, bun \S+, shim \S+/);
+  expect(stderr).toMatch(/\[duckdb-bun\] package \S+, duckdb v\S+, bun \S+, shim \S+/);
+  expect(stderr).toContain(`, duckdb ${DUCKDB_VERSION_TAG}, bun `);
   expect(stderr).toContain("[duckdb-bun] last binding events, oldest first:");
   expect(stderr).toContain(`text="SELECT 'plain-text' AS plain"`);
   expect(stderr).toContain(`text="SET s3_secret_access_key = '<redacted>'"`);
