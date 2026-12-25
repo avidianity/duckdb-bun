@@ -30,3 +30,13 @@ A Worker closes its context when it ends, including through `terminate()`, and t
 
 Bun documents thread-safe `JSCallback` as experimental (`bun-types` 1.4.4, `docs/runtime/ffi.mdx`); the README lists that as a known limit.
 A prototype completed 20,000 concurrent native jobs correctly, with about 11 us per round trip.
+
+## Retested on Bun 1.5.0, 2026-12-25
+
+The decision stands.
+Bun 1.5.0 still documents thread-safe `JSCallback` as experimental (`bun-types` 1.5.0, `docs/runtime/ffi.mdx`), and an open one does not keep the event loop alive, so the referenced timer stays.
+
+The reason given above for rejecting `cc` is wrong for both versions.
+Bun fills in `napi_env` itself, but JavaScript must still pass a placeholder in that position.
+With the placeholder every later argument is right on Bun 1.4.4 and on 1.5.0; without it the values are wrong on both.
+`cc` stays rejected for other reasons: it compiles C when the program starts, and Bun 1.5.0 can turn it off with `--no-ffi-cc`.

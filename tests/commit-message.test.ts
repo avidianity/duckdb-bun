@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
-function commitlint(message: string): { exitCode: number; output: string } {
+function commitlint(message: string): { exitCode: number | null; output: string } {
   const run = Bun.spawnSync([process.execPath, "--bun", "commitlint"], {
     cwd: join(import.meta.dir, ".."),
     stdin: Buffer.from(message),

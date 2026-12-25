@@ -165,7 +165,7 @@ export function normalize(value: unknown, replace: Replace = (s) => s, depth = 0
 }
 
 // Removed after each test file (see parityFor). Not on process "exit": bun test does not emit it
-// (Bun 1.4.4), so those directories were never removed, about 80 MB per extension scenario.
+// (Bun 1.5.0), so those directories were never removed, about 80 MB per extension scenario.
 const sharedDirs = new Map<Impl, string>();
 
 function removeSharedDirs(): void {

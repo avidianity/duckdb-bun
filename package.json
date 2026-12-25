@@ -88,18 +88,18 @@
     "@commitlint/config-conventional": "21.3.0",
     "@commitlint/types": "21.3.0",
     "@duckdb/node-api": "2.0.1-r.2",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "@types/chai": "5.2.3",
     "chai": "6.3.0",
     "fast-check": "5.0.1",
     "lefthook": "2.3.3",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "trustedDependencies": [
     "lefthook"
   ],
   "engines": {
-    "bun": "1.4.4"
+    "bun": "1.5.0"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.5.0"
 }

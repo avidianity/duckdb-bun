@@ -3,7 +3,7 @@
 [![CI](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml/badge.svg)](https://github.com/avidianity/duckdb-bun/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 ![DuckDB v2.0.1](https://img.shields.io/badge/DuckDB-v2.0.1-yellow)
-![Bun 1.4.4](https://img.shields.io/badge/Bun-1.4.4-black)
+![Bun 1.5.0](https://img.shields.io/badge/Bun-1.5.0-black)
 
 A Bun-native, drop-in reimplementation of [`@duckdb/node-api`](https://www.npmjs.com/package/@duckdb/node-api) over the libduckdb C API through [`bun:ffi`](https://bun.com/docs/runtime/ffi), with no N-API addon.
 Its TypeScript API layer is forked from the official `@duckdb/node-api` and runs over its own bindings, so it has the same API and returns the same value objects.
@@ -54,6 +54,9 @@ Every release is a stable version, so a range such as `^1.0.0` takes every compa
 | 1.0.3 | 2.0.0 | 2.0.0-r.1 |
 | 1.1.0 | 2.0.1 | 2.0.1-r.1 |
 
+Releases 1.0.0 to 1.0.3 are tested on Bun 1.4.4.
+`main` is tested on Bun 1.5.0, and each later release on the version in its `engines.bun`.
+The package also works on Bun 1.4.4 on Linux x64, but CI no longer tests it there.
 A release follows a DuckDB release without waiting for `@duckdb/node-api`.
 The last column names the `@duckdb/node-api` release that parity, fuzz and the bench compared it against, built on the same DuckDB, or `none` when npm had none yet.
 
@@ -221,7 +224,7 @@ The `parquet-write` time looks 21% faster but gives p = 0.044, so it is not clai
 On the macOS runner (3 vCPU, virtualized) runs of one scenario spread by up to 60%.
 In the same CI run there, ours was slower on `ingest-json` (264 vs 205 ms, p = 0.0086) and used more peak memory on `read-all` (821 vs 658 MiB, p = 0.0057), both still inside the gate's 10% limit at 99% confidence.
 On an Apple M5 Mac, both scenarios were on par in time, and `read-all` used 17% more peak memory without reaching p < 0.01.
-A query that runs out of memory (duckdb-node-neo #3060) rejects with DuckDB's `Out of Memory Error` and leaves the process alive in both packages, on Linux in `oven/bun:1.4.4-slim` and on macOS.
+A query that runs out of memory (duckdb-node-neo #3060) rejects with DuckDB's `Out of Memory Error` and leaves the process alive in both packages, on Linux in `oven/bun:1.5.0-slim` and on macOS.
 CI fails any change whose bench runs show ours more than 10% slower or 10% heavier than the baseline at 99% confidence: the official package built on the same DuckDB, or the previous release of this package until npm has one; [`bench/README.md`](bench/README.md) describes the scenarios, the baseline and the gate.
 Each CI run uploads its full tables as the `bench-<platform>` artifact.
 
