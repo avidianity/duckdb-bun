@@ -22,7 +22,7 @@ import type {
   DuckDBValue,
 } from "@duckdb/node-api";
 import * as official from "@duckdb/node-api";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as oursApi from "../../src/neo.ts";
 import { capture, normalize } from "../parity/harness.ts";
 import { HAS_REFERENCE, NO_REFERENCE } from "../reference.ts";
@@ -90,7 +90,7 @@ async function differential(fuzzCase: FuzzCase, scenario: Scenario): Promise<voi
  * that fails on both sides alike would pass while testing nothing; the test also
  * requires the official package to run a share of the cases without any error.
  */
-function fuzz<T>(name: string, property: fc.IAsyncProperty<T>, options: { weight?: number; minClean?: number } = {}) {
+function fuzz<T>(name: string, property: fc.Property<T>, options: { weight?: number; minClean?: number } = {}) {
   const { weight = 1, minClean = 0.2 } = options;
   test(
     name,
@@ -280,7 +280,7 @@ const cases = caseArb(3);
 describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
   fuzz(
     "SQL literals read back through every accessor",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(fuzzCase, async (_api, connection) =>
         readEveryWay(await connection.runAndReadAll(valuesQuery(fuzzCase))),
       ),
@@ -290,7 +290,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "bind() with explicit types",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(
         fuzzCase,
         preparedScenario(
@@ -303,7 +303,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "bind() with inferred types",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(
         fuzzCase,
         preparedScenario((prepared, api, row) => prepared.bind(rowValues(api, fuzzCase, row)), fuzzCase),
@@ -313,7 +313,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "bindValue() and the typed bind methods",
-    fc.asyncProperty(cases, fc.boolean(), (fuzzCase, typed) =>
+    fc.property(cases, fc.boolean(), (fuzzCase, typed) =>
       differential(
         fuzzCase,
         preparedScenario((prepared, api, row) => {
@@ -330,7 +330,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "appender appendValue() and the typed append methods",
-    fc.asyncProperty(cases, fc.boolean(), (fuzzCase, typed) =>
+    fc.property(cases, fc.boolean(), (fuzzCase, typed) =>
       differential(
         fuzzCase,
         appenderScenario((appender, api) => {
@@ -349,7 +349,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "data chunks written, read back, and appended",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(fuzzCase, async (api, connection) => {
         const write = await capture(() => {
           const chunk = api.DuckDBDataChunk.create(caseTypes(api, fuzzCase), fuzzCase.rows.length);
@@ -373,7 +373,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "scalar function callbacks echo their input",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(fuzzCase, async (api, connection) => {
         const names = fuzzCase.types.map((type) => {
           const name = freshName(api, "fuzz_echo");
@@ -403,7 +403,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "table function callbacks write every row",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(fuzzCase, async (api, connection) => {
         const name = freshName(api, "fuzz_rows");
         const types = caseTypes(api, fuzzCase);
@@ -438,7 +438,7 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
 
   fuzz(
     "value constructors",
-    fc.asyncProperty(cases, (fuzzCase) =>
+    fc.property(cases, (fuzzCase) =>
       differential(fuzzCase, async (api) =>
         Promise.all(
           fuzzCase.rows.map((row) =>
@@ -456,8 +456,8 @@ describe.skipIf(!HAS_REFERENCE)("value conversion parity, fuzzed", () => {
     ),
   );
 
-  test("the generator reaches every type kind", () => {
-    const seen = new Set(fc.sample(typeArb(3), { numRuns: 2000, seed: SEED }).flatMap(kindsOf));
+  test("the generator reaches every type kind", async () => {
+    const seen = new Set((await fc.sample(typeArb(3), { numRuns: 2000, seed: SEED })).flatMap(kindsOf));
     expect(ALL_KINDS.filter((kind) => !seen.has(kind))).toEqual([]);
   });
 });

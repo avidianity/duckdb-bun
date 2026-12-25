@@ -6,7 +6,7 @@
 // implementation, so one case runs unchanged against the official package and ours.
 
 import type * as official from "@duckdb/node-api";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 type Api = typeof official;
 type DuckDBType = official.DuckDBType;

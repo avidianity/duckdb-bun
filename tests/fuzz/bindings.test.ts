@@ -62,7 +62,7 @@
 // results are not compared; tests/fuzz/values.test.ts compares BIGNUM values.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { LogicalType } from "../../src/bindings/generated/contract.ts";
 import ours from "../../src/bindings/index.ts";
 import { exceptionMessage } from "../../src/bindings/runtime/exception.ts";
@@ -663,7 +663,7 @@ describe.skipIf(!HAS_REFERENCE)("raw binding parity, fuzzed", () => {
       tally.nativeExceptions = 0;
       await check(
         "random call sequences give the same results and errors",
-        fc.asyncProperty(sequenceArb, async (sequence) => {
+        fc.property(sequenceArb, async (sequence) => {
           const officialOutcomes = await run("official", sequence);
           const oursOutcomes = await run("ours", sequence);
           reconcile(sequence, officialOutcomes, oursOutcomes);
