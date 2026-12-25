@@ -39,6 +39,7 @@ import {
   throwIndexOutOfRange,
   timeFromObject,
   timestampFromObject,
+  typedArrayBytes,
   uhugeintFromBigInt,
   uint64FromBigInt,
 } from "../runtime/convert.ts";
@@ -400,9 +401,10 @@ export function bind_varchar(prepared_statement: PreparedStatement, index: numbe
 export function bind_blob(prepared_statement: PreparedStatement, index: number, data: Uint8Array): void {
   const ptr = unwrap(prepared_statement, "prepared statement");
   const i = u32(index);
+  const bytes = typedArrayBytes(data);
   // A zero-length view still needs a valid address; DuckDB reads none of it.
-  const bytes = data.byteLength === 0 ? new Uint8Array(1) : data;
-  bindOrThrow(ptr, "blob", duckdb.duckdb_bind_blob(ptr, i, bytes, data.byteLength));
+  const address = bytes.byteLength === 0 ? new Uint8Array(1) : bytes;
+  bindOrThrow(ptr, "blob", duckdb.duckdb_bind_blob(ptr, i, address, bytes.byteLength));
 }
 
 export function bind_null(prepared_statement: PreparedStatement, index: number): void {
